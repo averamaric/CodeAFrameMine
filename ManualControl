@@ -1,0 +1,174 @@
+FUNCTION_BLOCK ManualControl
+VAR_INPUT
+	SystemOk : BOOL; // Rearm AND NOT Alarm0 AND NOT Alarm1 AND NOT Alarm2
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+	i              : INT;
+    ActiveDisp     : INT := 0;
+    LockedDisp     : INT := 0;
+    RunningManual  : BOOL;
+    PendingStopM   : BOOL;
+    ManualButtons  : ARRAY[1..10] OF BOOL;
+ 
+    // Fases del motor en manual (misma lógica que FB_DispenserMotor)
+    MotorPhaseM      : INT := 0; // 0=IDLE, 1=RUNNING, 2=VERIFYING_HOME
+    WaitMotorM       : TON;
+    WaitVerifyHomeM  : TON;
+    MotorToggleM     : BOOL := FALSE;
+    T_motorM         : TIME;
+ 
+    TriggerDispM   : R_TRIG;
+    WaitDispensedM : TON;
+END_VAR
+
+GVL_PRG.ManualMotorActive := ManualMotorActivate;
+GVL_PRG.ManualConveyorActive := ManualConveyor;
+GVL_PRG.ManualDisp1 := ManualDisp1;
+GVL_PRG.ManualDisp2 := ManualDisp2;
+GVL_PRG.ManualDisp3 := ManualDisp3;
+GVL_PRG.ManualDisp4 := ManualDisp4;
+GVL_PRG.ManualDisp5 := ManualDisp5;
+GVL_PRG.ManualDisp6 := ManualDisp6;
+GVL_PRG.ManualDisp7 := ManualDisp7;
+GVL_PRG.ManualDisp8 := ManualDisp8;
+GVL_PRG.ManualDisp9 := ManualDisp9;
+GVL_PRG.ManualDisp10 := ManualDisp10;
+GVL_PRG.conveyor := ManualConveyor;
+
+(* --- PendingStop: todas las condiciones de parada --- *)
+IF RunningManual AND (
+    NOT SystemOk   OR
+    NOT GVL_PRG.Manual OR
+    GVL_PRG.Stop   OR
+    GVL_PRG.Alarm11
+) THEN
+    PendingStopM := TRUE;
+END_IF;
+ 
+(* --- Mapeo de botones --- *)
+ManualButtons[1]  := GVL_PRG.ManualDisp1;
+ManualButtons[2]  := GVL_PRG.ManualDisp2;
+ManualButtons[3]  := GVL_PRG.ManualDisp3;
+ManualButtons[4]  := GVL_PRG.ManualDisp4;
+ManualButtons[5]  := GVL_PRG.ManualDisp5;
+ManualButtons[6]  := GVL_PRG.ManualDisp6;
+ManualButtons[7]  := GVL_PRG.ManualDisp7;
+ManualButtons[8]  := GVL_PRG.ManualDisp8;
+ManualButtons[9]  := GVL_PRG.ManualDisp9;
+ManualButtons[10] := GVL_PRG.ManualDisp10;
+ 
+(* --- Fijar LockedDisp al arrancar --- *)
+IF RunningManual AND LockedDisp = 0 AND NOT GVL_PRG.Alarm11 THEN
+    LockedDisp := ActiveDisp;
+END_IF;
+ 
+(* --- Detección de ActiveDisp --- *)
+IF LockedDisp = 0 THEN
+    ActiveDisp := 0;
+    FOR i := 1 TO 10 DO
+        IF ManualButtons[i] = TRUE THEN
+            IF ActiveDisp = 0 THEN
+                ActiveDisp := i;
+            ELSE
+                GVL_PRG.Alarm11 := TRUE;
+            END_IF;
+        END_IF;
+    END_FOR;
+ELSE
+    ActiveDisp := LockedDisp;
+END_IF;
+ 
+(* --- Control de arranque/parada --- *)
+IF ActiveDisp > 0 AND SystemOk AND GVL_PRG.ManualMotorActive
+   AND NOT GVL_PRG.Alarm11 AND MotorPhaseM = 0 THEN
+    RunningManual := TRUE;
+    PendingStopM  := FALSE;
+ELSIF RunningManual AND NOT GVL_PRG.ManualMotorActive THEN
+    PendingStopM := TRUE;
+END_IF;
+ 
+(* --- Watchdog dispensado en manual --- *)
+IF ActiveDisp > 0 THEN
+    TriggerDispM(CLK := GVL_PRG.D[ActiveDisp].Dispensed);
+ELSE
+    TriggerDispM(CLK := FALSE);
+END_IF;
+ 
+IF MotorPhaseM = 1 THEN
+    IF TriggerDispM.Q THEN
+        WaitDispensedM(IN := FALSE, PT := T#2S);
+        GVL_PRG.Warning4 := FALSE;
+    ELSE
+        WaitDispensedM(IN := TRUE, PT := T#2S);
+        IF WaitDispensedM.Q THEN
+            GVL_PRG.Warning4 := TRUE;
+        END_IF;
+    END_IF;
+ELSE
+    WaitDispensedM(IN := FALSE, PT := T#2S);
+    GVL_PRG.Warning4 := FALSE;
+END_IF;
+ 
+(* --- Máquina de fases del motor en manual --- *)
+CASE MotorPhaseM OF
+ 
+0: // IDLE
+    IF RunningManual AND ActiveDisp > 0 THEN
+        IF MotorToggleM THEN
+            T_motorM := T#2600MS;
+        ELSE
+            T_motorM := T#2600MS;
+        END_IF;
+        MotorPhaseM := 1;
+    END_IF;
+ 
+1: // RUNNING
+    GVL_PRG.D[ActiveDisp].Motor := TRUE;
+    WaitMotorM(IN := TRUE, PT := T_motorM);
+ 
+    IF WaitMotorM.Q THEN
+        GVL_PRG.D[ActiveDisp].Motor := FALSE;
+        WaitMotorM(IN := FALSE, PT := T_motorM);
+        MotorPhaseM := 2;
+    END_IF;
+ 
+2: // VERIFYING_HOME
+    GVL_PRG.D[ActiveDisp].Motor := FALSE;
+    WaitVerifyHomeM(IN := TRUE, PT := T#1300MS);
+ 
+    IF GVL_PRG.D[ActiveDisp].inHome THEN
+        WaitVerifyHomeM(IN := FALSE, PT := T#300MS);
+        GVL_PRG.Alarm9[ActiveDisp] := FALSE;
+        MotorToggleM := NOT MotorToggleM;
+ 
+        IF PendingStopM OR NOT SystemOk THEN
+            // Parada limpia
+            RunningManual := FALSE;
+            PendingStopM  := FALSE;
+            LockedDisp    := 0;
+            MotorPhaseM   := 0;
+        ELSE
+            // Continuar: volver a RUNNING con nuevo toggle
+            MotorPhaseM := 0; // vuelve a 0, que en el mismo scan evalúa si RunningManual
+        END_IF;
+ 
+    ELSIF WaitVerifyHomeM.Q THEN
+        WaitVerifyHomeM(IN := FALSE, PT := T#300MS);
+        GVL_PRG.Alarm9[ActiveDisp] := TRUE;
+        // Detener para evitar daño mecánico
+        RunningManual := FALSE;
+        PendingStopM  := FALSE;
+        LockedDisp    := 0;
+        MotorPhaseM   := 0;
+    END_IF;
+ 
+END_CASE
+ 
+(* --- Conveyor en manual --- *)
+IF GVL_PRG.Manual AND SystemOk THEN
+    GVL_PRG.conveyor := GVL_PRG.ManualConveyorActive AND NOT GVL_PRG.Stop;
+ELSE
+    GVL_PRG.conveyor := FALSE;
+END_IF;
