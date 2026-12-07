@@ -25,7 +25,8 @@
 - Variables locales que quedaron sin uso en FB_DispenserMotor tras quitar el control adaptativo
   comentado (MotorPattern, WaitMotor, WaitVerifyHome, T_motor, ...): limpiar en la revisión final.
 
-## Decisiones abiertas
-- **A4 (rearme tras ESTOP):** ¿qué pasa físicamente con la caja de una orden afectada?
-  Ver explicación en la conversación: según la respuesta, compactar la cola + vaciar el
-  seguimiento de cajas, o dejarlo como está.
+## Decisiones tomadas
+- **A4 (rearme tras ESTOP):** el operario NO retira la caja afectada; la caja sigue vacía por la
+  línea y consume el hueco que queda en la cola de cada dispensador. Por eso NO se compacta la cola.
+  Revisar si cambia con la expansión del sistema (p.ej. si se retiran cajas tras un ESTOP, habría
+  que compactar la cola y vaciar el seguimiento de cajas en el rearme).
