@@ -1,0 +1,26 @@
+TYPE Order :
+STRUCT
+	ID : STRING;
+	SKUIDs : ARRAY[0..19] OF STRING;
+	DiferentProductQty : INT;
+	TotalItemQty : INT;
+	Active : BOOL;
+	Completed : BOOL;
+	SectionsFinishedCount : INT; 
+	
+	InsufficientStock : ARRAY[1..10] OF BOOL; //which dispenser has an issue with the order
+	PendingDecision : BOOL; //Operators decision
+
+	CompletedWithError : BOOL;        // TRUE si algún dispensador falló durante esta orden
+	FailedDispensers   : ARRAY[1..10] OF BOOL; // qué dispensadores fallaron
+
+	//alarm manager
+	CompletedWithErrorO : BOOL;
+    FailedDispensersO   : ARRAY[1..10] OF BOOL;
+	
+	prueba : STRING;
+	
+	BoxEntered : BOOL;
+
+END_STRUCT
+END_TYPE
