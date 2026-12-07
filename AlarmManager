@@ -1,0 +1,321 @@
+FUNCTION_BLOCK AlarmManager
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+END_VAR
+VAR
+	i, j, slot       : INT;
+    AnyActionAlarm    : BOOL;
+    AnyWarning        : BOOL;
+ 
+    // Timers para OrderTimeout (uno por slot de orden)
+    TimerOrderTimeout : ARRAY[1..3] OF TON;
+ 
+    // Timers para SensorFault (uno por sección)
+    // NOTA: reciben SensorIn/SensorOut y StopRequest de cada sección.
+    // En PLC_PRG, después de llamar a las secciones, copiar:
+    //   GVL_PRG.StopRequestArr[1] := StopReq[1]; etc.
+    TimerSensorFault  : ARRAY[1..5] OF TON;
+ 
+    // Flag interno para detectar flanco de Alarm9/10 (evitar ejecutar la
+    // acción de limpieza más de una vez por evento)
+    PrevAlarm9        : ARRAY[1..10] OF BOOL;
+    PrevAlarm10       : ARRAY[1..10] OF BOOL;
+    TrigAlarm9        : ARRAY[1..10] OF R_TRIG;
+    TrigAlarm10       : ARRAY[1..10] OF R_TRIG;	
+	TimerForPopup : TON;
+	TimerScreen : TON;
+	TimerMiss : TON;
+	TimerHome : TON;
+	AlarmPopUp : BOOL;
+	AuxFlagMis : BOOL;
+END_VAR
+
+//Alarms in case data for the dispensers is not what it should be 
+//Alarm 3 Not information in all dispensers
+//Alarm 4 Invalid settings in dispensers
+// Alarm 5 No dispenser is active
+GVL_PRG.Alarm3 := (
+    (GVL_PRG.D[1].Active  = TRUE AND GVL_PRG.D[1].Set  <> TRUE) OR
+    (GVL_PRG.D[2].Active  = TRUE AND GVL_PRG.D[2].Set  <> TRUE) OR
+    (GVL_PRG.D[3].Active  = TRUE AND GVL_PRG.D[3].Set  <> TRUE) OR
+    (GVL_PRG.D[4].Active  = TRUE AND GVL_PRG.D[4].Set  <> TRUE) OR
+    (GVL_PRG.D[5].Active  = TRUE AND GVL_PRG.D[5].Set  <> TRUE) OR
+    (GVL_PRG.D[6].Active  = TRUE AND GVL_PRG.D[6].Set  <> TRUE) OR
+    (GVL_PRG.D[7].Active  = TRUE AND GVL_PRG.D[7].Set  <> TRUE) OR
+    (GVL_PRG.D[8].Active  = TRUE AND GVL_PRG.D[8].Set  <> TRUE) OR
+    (GVL_PRG.D[9].Active  = TRUE AND GVL_PRG.D[9].Set  <> TRUE) OR
+    (GVL_PRG.D[10].Active = TRUE AND GVL_PRG.D[10].Set <> TRUE)
+) AND GVL_PRG.Auto; 
+   
+TimerForPopUp(IN := (GVL_PRG.Alarm3 OR GVL_PRG.Alarm4 OR GVL_PRG.Alarm5) AND GVL_PRG.Auto, PT := T#3M);
+IF TimerForPopUp.Q THEN
+	GVL_PRG.PopUpMissingSetUp := GVL_PRG.Alarm3 OR GVL_PRG.Alarm4 OR GVL_PRG.Alarm5;
+	TimerForPopUp(IN := FALSE, PT := T#3M);
+END_IF
+
+IF GVL_PRG.AckAlarm3Setup THEN
+    GVL_PRG.PopUpMissingSetUp := FALSE; // solo cierra el popup visualmente
+    GVL_PRG.AckAlarm3Setup    := FALSE;
+	PopupManager              := 10;
+END_IF;
+ 
+FOR j := 1 TO GVL_PRG.TotalDispensersInUse DO
+ 
+    TrigAlarm9[j](CLK := GVL_PRG.Alarm9[j]);
+    TrigAlarm10[j](CLK := GVL_PRG.Alarm10[j]);
+ 
+    IF TrigAlarm9[j].Q OR TrigAlarm10[j].Q THEN
+ 
+        // --- Marcar órdenes afectadas ANTES de limpiar la cola ---
+        FOR i := 1 TO 3 DO
+            slot := GVL_PRG.D[j].OrderIndexQueue[i];
+            IF slot > 0 THEN
+                GVL_PRG.Orders[slot].CompletedWithError   := TRUE;
+                GVL_PRG.Orders[slot].FailedDispensers[j] := TRUE;
+            END_IF;
+        END_FOR;
+ 
+        // --- Desactivar dispensador y limpiar cola ---
+        GVL_PRG.D[j].Active := FALSE;
+ 
+        GVL_PRG.D[j].QtyQueue[1] := 0;
+        GVL_PRG.D[j].QtyQueue[2] := 0;
+        GVL_PRG.D[j].QtyQueue[3] := 0; 
+    END_IF;
+ 
+END_FOR;
+ 
+IF GVL_PRG.Alarm11 THEN
+    GVL_PRG.Alarm11_AckRequest := TRUE; // mostrar popup en HMI
+END_IF;
+ 
+IF GVL_PRG.AckAlarm11 THEN // botón del popup en HMI
+    // Resetear todos los botones de manual
+    GVL_PRG.ManualDisp1  := FALSE;
+    GVL_PRG.ManualDisp2  := FALSE;
+    GVL_PRG.ManualDisp3  := FALSE;
+    GVL_PRG.ManualDisp4  := FALSE;
+    GVL_PRG.ManualDisp5  := FALSE;
+    GVL_PRG.ManualDisp6  := FALSE;
+    GVL_PRG.ManualDisp7  := FALSE;
+    GVL_PRG.ManualDisp8  := FALSE;
+    GVL_PRG.ManualDisp9  := FALSE;
+    GVL_PRG.ManualDisp10 := FALSE;
+ 
+    GVL_PRG.Alarm11           := FALSE;
+    GVL_PRG.Alarm11_AckRequest := FALSE;
+    GVL_PRG.AckAlarm11        := FALSE; // consumir pulso
+END_IF;
+ 
+GVL_PRG.Alarm_OrderTimeout := FALSE; // resetear antes de evaluar
+ 
+FOR i := 1 TO 3 DO
+    TimerOrderTimeout[i](
+        IN := GVL_PRG.Orders[i].Active AND NOT GVL_PRG.Orders[i].Completed,
+        PT := GVL_PRG.OrderTimeoutThreshold
+    );
+    IF TimerOrderTimeout[i].Q THEN
+        GVL_PRG.Alarm_OrderTimeout := TRUE;
+        // Marcar la orden con error para trazabilidad
+        GVL_PRG.Orders[i].CompletedWithError := TRUE;
+        // No cancelar la orden — el sistema sigue intentando completarla
+        // El operario decide si intervenir manualmente
+    END_IF;
+END_FOR;
+ 
+ 
+(* ============================================================================
+   9. ALARM_QUEUEDESYNC — Colas de dispensadores de la misma sección desincronizadas
+      Si OrderIndexQueue[1] de D[2N-1] != D[2N], hay inconsistencia.
+      Acción: parar el sistema (contribuye a Alarm1) y requerir intervención.
+   ============================================================================ *)
+ 
+GVL_PRG.Alarm_QueueDesync := FALSE; // resetear antes de evaluar
+ 
+// Sección 1: D[1] y D[2]
+IF GVL_PRG.D[1].OrderIndexQueue[1] <> GVL_PRG.D[2].OrderIndexQueue[1] THEN
+    GVL_PRG.Alarm_QueueDesync := TRUE;
+END_IF;
+ 
+// Sección 2: D[3] y D[4]
+IF GVL_PRG.TotalDispensersInUse >= 4 THEN
+    IF GVL_PRG.D[3].OrderIndexQueue[1] <> GVL_PRG.D[4].OrderIndexQueue[1] THEN
+        GVL_PRG.Alarm_QueueDesync := TRUE;
+    END_IF;
+END_IF;
+ 
+// Sección 3: D[5] y D[6]
+IF GVL_PRG.TotalDispensersInUse >= 6 THEN
+    IF GVL_PRG.D[5].OrderIndexQueue[1] <> GVL_PRG.D[6].OrderIndexQueue[1] THEN
+        GVL_PRG.Alarm_QueueDesync := TRUE;
+    END_IF;
+END_IF;
+ 
+// Sección 4: D[7] y D[8]
+IF GVL_PRG.TotalDispensersInUse >= 8 THEN
+    IF GVL_PRG.D[7].OrderIndexQueue[1] <> GVL_PRG.D[8].OrderIndexQueue[1] THEN
+        GVL_PRG.Alarm_QueueDesync := TRUE;
+    END_IF;
+END_IF;
+ 
+// Sección 5: D[9] y D[10]
+IF GVL_PRG.TotalDispensersInUse >= 10 THEN
+    IF GVL_PRG.D[9].OrderIndexQueue[1] <> GVL_PRG.D[10].OrderIndexQueue[1] THEN
+        GVL_PRG.Alarm_QueueDesync := TRUE;
+    END_IF;
+END_IF;
+ 
+// Si hay desincronización, forzar parada del sistema vía Alarm1
+// (Alarm1 se calcula al final, aquí solo marcamos el flag)
+ 
+ 
+(* ============================================================================
+   10. ALARM_SENSORFAULT — Sensor pegado (ambos sensores TRUE demasiado tiempo
+       sin que el conveyor esté detenido intencionalmente por StopRequest)
+       Clasificada como WARNING: el sistema puede seguir, pero hay que revisar.
+   ============================================================================ *)
+ 
+FOR i := 1 TO GVL_PRG.TotalSections DO
+    TimerSensorFault[i](
+        IN  := GVL_PRG.SensorIn[i] AND GVL_PRG.SensorOut[i]
+               AND NOT GVL_PRG.StopRequestArr[i]
+               AND GVL_PRG.SystemOK,
+        PT  := T#10S // calibrar según longitud de sección y velocidad del conveyor
+    );
+    IF TimerSensorFault[i].Q THEN
+        GVL_PRG.Alarm_SensorFault[i] := TRUE;
+    END_IF;
+    // Auto-reset si los sensores vuelven a estado normal
+    IF NOT (GVL_PRG.SensorIn[i] AND GVL_PRG.SensorOut[i]) THEN
+        GVL_PRG.Alarm_SensorFault[i] := FALSE;
+        TimerSensorFault[i](IN := FALSE, PT := T#10S);
+    END_IF;
+END_FOR;
+ 
+ 
+(* ============================================================================
+   11. ALARM1 — Sistema en alarma (OR de todas las alarmas de acción)
+       Se calcula al final para incluir todos los flags actualizados en este scan.
+   ============================================================================ *)
+ 
+GVL_PRG.Alarm1 :=
+    GVL_PRG.Alarm0                OR  // ESTOP
+    GVL_PRG.Alarm2                OR  // Auto y Manual simultáneos
+    (GVL_PRG.Alarm3 AND NOT GVL_PRG.Alarm3_Acked) OR  // config incompleta sin ack
+    GVL_PRG.Alarm4                OR  // config inválida
+    GVL_PRG.Alarm5                OR  // ningún dispensador activo
+    GVL_PRG.Alarm11               OR  // dos botones manual
+    GVL_PRG.Alarm_QueueDesync     OR  // colas desincronizadas
+    GVL_PRG.AlarmLevelZero[1]     OR GVL_PRG.AlarmLevelZero[2]  OR
+    GVL_PRG.AlarmLevelZero[3]     OR GVL_PRG.AlarmLevelZero[4]  OR
+    GVL_PRG.AlarmLevelZero[5]     OR GVL_PRG.AlarmLevelZero[6]  OR
+    GVL_PRG.AlarmLevelZero[7]     OR GVL_PRG.AlarmLevelZero[8]  OR
+    GVL_PRG.AlarmLevelZero[9]     OR GVL_PRG.AlarmLevelZero[10];
+ 
+// NOTA: Alarm9 y Alarm10 NO contribuyen a Alarm1 directamente porque la
+// acción (desactivar dispensador, limpiar cola) ya se ejecutó arriba y el
+// sistema puede continuar. Si preferís parar el sistema en Alarm9/10,
+// agregar aquí: OR GVL_PRG.Alarm9[1] OR ... OR GVL_PRG.Alarm9[10] etc.
+ 
+ 
+(* ============================================================================
+   12. WARNINGS — evaluación consolidada
+   ============================================================================ *)
+ 
+// Warning3 (NoBox) ya la setea FB_SectionControl vía Sect[1].NoBoxWarning
+// conectado en PLC_PRG. Aquí solo se lee para el semáforo.
+ 
+// WarningLevelLow: cualquier dispensador con nivel bajo el umbral
+// (ya la setea FB_DispenserMotor, aquí solo agregamos al OR de warnings)
+ 
+ 
+(* ============================================================================
+   13. SEMÁFORO
+       Rojo    : cualquier alarma de acción activa
+       Amarillo: solo warnings, sin alarmas de acción
+       Verde   : sistema OK, sin alarmas ni warnings
+   ============================================================================ *)
+ 
+AnyActionAlarm :=
+    GVL_PRG.Alarm0 OR GVL_PRG.Alarm1 OR GVL_PRG.Alarm2 OR
+    (GVL_PRG.Alarm3 AND NOT GVL_PRG.Alarm3_Acked) OR
+    GVL_PRG.Alarm4 OR GVL_PRG.Alarm5 OR GVL_PRG.Alarm11 OR
+    GVL_PRG.Alarm_QueueDesync OR
+    GVL_PRG.AlarmLevelZero[1]  OR GVL_PRG.AlarmLevelZero[2]  OR
+    GVL_PRG.AlarmLevelZero[3]  OR GVL_PRG.AlarmLevelZero[4]  OR
+    GVL_PRG.AlarmLevelZero[5]  OR GVL_PRG.AlarmLevelZero[6]  OR
+    GVL_PRG.AlarmLevelZero[7]  OR GVL_PRG.AlarmLevelZero[8]  OR
+    GVL_PRG.AlarmLevelZero[9]  OR GVL_PRG.AlarmLevelZero[10];
+ 
+AnyWarning :=
+    GVL_PRG.Warning1 OR GVL_PRG.Warning2 OR GVL_PRG.Warning3 OR GVL_PRG.Warning4 OR
+    GVL_PRG.Alarm_OrderTimeout OR
+    GVL_PRG.Alarm_SensorFault[1] OR GVL_PRG.Alarm_SensorFault[2] OR
+    GVL_PRG.Alarm_SensorFault[3] OR GVL_PRG.Alarm_SensorFault[4] OR
+    GVL_PRG.Alarm_SensorFault[5] OR
+    GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
+    GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
+    GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR
+    GVL_PRG.WarningLevelLow[7]  OR GVL_PRG.WarningLevelLow[8]  OR
+    GVL_PRG.WarningLevelLow[9]  OR GVL_PRG.WarningLevelLow[10];
+ 
+GVL_PRG.Light_Red    := AnyActionAlarm;
+GVL_PRG.Light_Yellow := NOT AnyActionAlarm AND AnyWarning;
+GVL_PRG.Light_Green  := NOT AnyActionAlarm AND NOT AnyWarning;
+ 
+// Al final de AlarmManager, después de calcular todas las alarmas:
+
+IF OkayMissing THEN
+	AuxFlagMis := TRUE;
+END_IF
+
+IF GVL_PRG.ESTOP = FALSE THEN
+    // ESTOP sistema activo (NC = FALSE cuando presionado)
+    PopupManager := 24;
+	AlarmPopUp := TRUE;
+
+ELSIF GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2 THEN
+    // ESTOP conveyor
+    PopupManager := 25;
+	AlarmPopUp := TRUE;
+
+ELSIF GVL_PRG.PopUpMotorNotInHome THEN
+    // ESTOP liberado pero pendiente de rearme
+    PopupManager := 21;
+ELSIF GVL_PRG.PopUpDecisionNotEnoughProducts THEN
+    // Stock insuficiente esperando decisión
+    PopupManager := 22;
+
+ELSIF GVL_PRG.PopUpMissingSetUp AND NOT AuxFlagMis THEN
+    // Configuración faltante o incorrecta
+    PopupManager := 26;
+
+ELSE
+	 IF AuxFlagMis THEN
+        PopupManager := 10;
+        TimerMiss(IN := TRUE, PT := T#3M);
+        AuxFlagMis := FALSE;
+    END_IF;
+	IF PopupManager = 10 THEN
+		IF TimerHome.Q THEN
+			PopupManager := 0;
+		END_IF
+		IF TimerMiss.Q THEN
+				PopupManager := 26;
+				TimerMiss (IN := FALSE, PT := T#3M);
+		END_IF
+	END_IF
+	IF AlarmPopUp AND GVL_PRG.ESTOP = TRUE AND NOT (GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2) THEN
+		PopupManager := 10;
+	END_IF
+	//IF PopupManager = 26 THEN
+	//	IF AuxFlagMis THEN
+	//		TimerMiss (IN := TRUE, PT := T#3M);
+	//		PopupManager := 10;
+	//		TimerHome (IN := TRUE, PT := T#1S);
+		//	AuxFlagMis := FALSE;
+	//	END_IF
+//	END_IF
+   
+END_IF;
