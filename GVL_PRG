@@ -32,38 +32,12 @@ VAR_GLOBAL
 	TotalDispensersInUse : INT := 10;
     TotalSections        : INT := 5;
 	
-	//Motor activation timer per quantity
-	MotorTime : ARRAY[1..2, 2..4] OF TIME := [
-    T#2S,      T#3S50MS,  T#4S100MS,    // tipo 1: qty 2, 3, 4
-    T#2S600MS, T#3S900MS, T#5000MS     // tipo 2: punto de partida, calibrar
-	];
+	// Tipo de motor por dispensador (1 = 180 RPM, 2 = 160 RPM)
 	MotorType : ARRAY[1..10] OF INT := [1, 2, 2, 2, 2, 1, 1, 1, 1, 1]; // D2, D3, D4, D5 = tipo 2
-	
-	// tiempos 
+
+	// Tiempos de vuelta
 	MaxRevTime : ARRAY[1..2] OF TIME := [T#1S600MS, T#1S900MS];  // tiempo máx. por vuelta (tipo 1 / tipo 2)
-	
-	
-	//closed feedback loop motor control 
-	Def_TargetEdgeMs : ARRAY[1..2] OF DINT := [1000, 1200];   // objetivo t_edge por tipo
-	//OverrunInit  : ARRAY[1..2] OF DINT := [0, 75];        // base = Target + Overrun → 1000 / 1200 ms
-	//TolEdgeMs    : DINT := 100;
-	//GainPct      : DINT := 50;
-	//MaxCorrMs    : DINT := 150;
-	Def_GainEarlyPct   : ARRAY[1..2] OF DINT := [70, 120];   // llega antes → quitar tiempo (fuerte)
-	Def_GainLatePct    : ARRAY[1..2] OF DINT := [40, 50];    // llega tarde → añadir tiempo (suave)
-	Def_TolEarlyMs   : ARRAY[1..2] OF DINT := [50, 50];
-	Def_TolLateMs    : ARRAY[1..2] OF DINT := [100, 100];
-	MaxCorrEarlyMs : DINT := 150;
-	MaxCorrLateMs  : DINT := 150;
-	Def_OverrunInit  : ARRAY[1..2] OF DINT := [-50, 0];
-	Def_OverrunMax   : ARRAY[1..2] OF DINT := [300, 100];
-	Def_DriftPct     : ARRAY[1..2] OF DINT := [50, 50];
-	MinEdgeMs    : DINT := 300;    // flanco antes de esto = fin de la vuelta anterior
-	OverrunMin   : DINT := -500; 
-	TrevDefault  : ARRAY[1..2] OF DINT := [1100, 1200];
-	LoadMotorDefaults : BOOL;
-	ResetLearning     : BOOL;
-	DriftDeadbandMs : DINT := 50;
+	MinEdgeMs  : DINT := 300;    // flanco de home antes de esto = fin de la vuelta anterior (se ignora)
 	
 	// Order
 	Orders : ARRAY [1..4] OF Order;

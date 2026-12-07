@@ -6,8 +6,6 @@ VAR
     Sect      : ARRAY[1..5]  OF SectionControl;
 	j : INT;
 	i : INT;
-	jp : INT;
-	kp : INT;
 	AlarmMgr : AlarmManager;
 	
     AllowSect : ARRAY[1..5] OF BOOL;
@@ -63,32 +61,6 @@ Init();
 
 // --- Setup de dispensadores ---
 Setup();
-
-// ---- Inicio de los sistemas de control de activación de los motores ------
-IF NOT GVL_Persistent.ParamsLoaded OR GVL_PRG.LoadMotorDefaults THEN
-    FOR jp := 1 TO 10 DO
-        kp := GVL_PRG.MotorType[jp];
-        IF kp < 1 OR kp > 2 THEN kp := 1; END_IF;
-        GVL_Persistent.P_TargetEdgeMs[jp] := GVL_PRG.Def_TargetEdgeMs[kp];
-        GVL_Persistent.P_GainEarlyPct[jp] := GVL_PRG.Def_GainEarlyPct[kp];
-        GVL_Persistent.P_GainLatePct[jp]  := GVL_PRG.Def_GainLatePct[kp];
-        GVL_Persistent.P_TolEarlyMs[jp]   := GVL_PRG.Def_TolEarlyMs[kp];
-        GVL_Persistent.P_TolLateMs[jp]    := GVL_PRG.Def_TolLateMs[kp];
-        GVL_Persistent.P_OverrunInit[jp]  := GVL_PRG.Def_OverrunInit[kp];
-        GVL_Persistent.P_OverrunMax[jp]   := GVL_PRG.Def_OverrunMax[kp];
-        GVL_Persistent.P_DriftPct[jp]     := GVL_PRG.Def_DriftPct[kp];
-    END_FOR;
-    GVL_Persistent.ParamsLoaded      := TRUE;
-    GVL_PRG.LoadMotorDefaults := FALSE;
-END_IF;
-
-IF GVL_PRG.ResetLearning THEN
-    FOR jp := 1 TO 10 DO
-        GVL_Persistent.OverrunMs[jp] := 0;
-        GVL_Persistent.TrevMs[jp]    := 0;     // el FB recarga TrevDefault y P_OverrunInit
-    END_FOR;
-    GVL_PRG.ResetLearning := FALSE;
-END_IF;
 
 // --- Auto / Manual: diagnóstico + mutex (NET2-5 originales) ---
 GVL_PRG.Alarm2 := GVL_PRG.Auto AND GVL_PRG.Manual; // ambos solicitados a la vez -> alarma
