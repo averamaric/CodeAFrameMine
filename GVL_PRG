@@ -1,0 +1,265 @@
+{attribute 'qualified_only'}
+VAR_GLOBAL
+	
+	//Variables for string conversion
+	i : INT := 0;
+	j : INT := 0;
+	arSKU_Registers : ARRAY[0..9] OF WORD;
+	CadenaFinal : STRING (21);
+	BufferBytes : ARRAY[0..19] OF BYTE;
+	charActual : STRING(1);
+	
+	//Variables for string conversion Desc
+	idesc : INT := 0;
+	jdesc : INT := 0;
+	arSKU_Registersdesc : ARRAY[0..19] OF WORD;
+	CadenaFinaldesc : STRING (41);
+	BufferBytesdesc : ARRAY[0..39] OF BYTE;
+	charActualdesc : STRING(1);
+	
+	//API
+	API_URL           : STRING := 'http://192.168.1.100:1880/orders/next';
+	API_RetryInterval : TIME   := T#5S;
+	Alarm_APIError    : BOOL;
+	API_LastErrorCode : UINT;
+	Debug_RxBytes : UDINT;
+
+	
+	//Initialisation variable
+	init : BOOL := TRUE; 
+	
+	//Dispensers
+	D : ARRAY [1..10] OF Dispenser;
+	DispState : ARRAY [1..10] OF INT;
+	DispRearmStatus : ARRAY [1..10] OF INT;
+	
+	
+	//General config automatic
+	MaxNum : INT := 4; //Max num at which the conveyor doesn't have to stop
+	MAX_BOXES :INT := 3; // Max num of boxes in the system at the same time
+	TotalDispensersInUse : INT := 10;
+    TotalSections        : INT := 5;
+	
+	//Motor activation timer per quantity
+	MotorTime : ARRAY[1..2, 2..4] OF TIME := [
+    T#2S,      T#3S50MS,  T#4S100MS,    // tipo 1: qty 2, 3, 4
+    T#2S600MS, T#3S900MS, T#5000MS     // tipo 2: punto de partida, calibrar
+	];
+	MotorType : ARRAY[1..10] OF INT := [1, 2, 2, 2, 2, 1, 1, 1, 1, 1]; // D2, D3, D4, D5 = tipo 2
+	
+	// tiempos 
+	MaxRevTime : ARRAY[1..2] OF TIME := [T#1S600MS, T#1S900MS];  // tiempo máx. por vuelta (tipo 1 / tipo 2)
+	
+	
+	//closed feedback loop motor control 
+	Def_TargetEdgeMs : ARRAY[1..2] OF DINT := [1000, 1200];   // objetivo t_edge por tipo
+	//OverrunInit  : ARRAY[1..2] OF DINT := [0, 75];        // base = Target + Overrun → 1000 / 1200 ms
+	//TolEdgeMs    : DINT := 100;
+	//GainPct      : DINT := 50;
+	//MaxCorrMs    : DINT := 150;
+	Def_GainEarlyPct   : ARRAY[1..2] OF DINT := [70, 120];   // llega antes → quitar tiempo (fuerte)
+	Def_GainLatePct    : ARRAY[1..2] OF DINT := [40, 50];    // llega tarde → añadir tiempo (suave)
+	Def_TolEarlyMs   : ARRAY[1..2] OF DINT := [50, 50];
+	Def_TolLateMs    : ARRAY[1..2] OF DINT := [100, 100];
+	MaxCorrEarlyMs : DINT := 150;
+	MaxCorrLateMs  : DINT := 150;
+	Def_OverrunInit  : ARRAY[1..2] OF DINT := [-50, 0];
+	Def_OverrunMax   : ARRAY[1..2] OF DINT := [300, 100];
+	Def_DriftPct     : ARRAY[1..2] OF DINT := [50, 50];
+	MinEdgeMs    : DINT := 300;    // flanco antes de esto = fin de la vuelta anterior
+	OverrunMin   : DINT := -500; 
+	TrevDefault  : ARRAY[1..2] OF DINT := [1100, 1200];
+	LoadMotorDefaults : BOOL;
+	ResetLearning     : BOOL;
+	DriftDeadbandMs : DINT := 50;
+	
+	// Order
+	Orders : ARRAY [1..4] OF Order;
+	NumBoxesInSystem: INT;
+	IncomingOrder : Order;
+	IncomingOrderReady : BOOL;
+	OrderAwaitingDecision : INT;
+	
+	//sensors
+	SensorSect1 : BOOL; //entrance section 1
+	SensorSect6 : BOOL;
+	
+	//counters
+	NumDispActive : INT;
+	NumDispNonAct : INT;
+	EstopDispRearm : INT := 1;
+	
+	//Delays
+	DelayStartSect : ARRAY[1..5] OF TIME := [T#3S800MS, T#4S400MS, T#7200MS, T#0MS, T#0MS];
+    DelayEndSect : ARRAY[1..5] OF TIME := [T#1S500MS, T#0MS, T#0MS, T#0MS, T#0MS];
+	DispStartOffset : ARRAY[1..10] OF TIME := [T#0MS, T#1600MS, T#440MS, T#2800MS, T#80MS, T#0MS, T#0MS, T#0MS, T#0MS, T#0MS];
+	
+	//Physical buttons
+	ESTOP : BOOL;
+	Start : BOOL;
+	Stop : BOOL;
+	Reset : BOOL; 
+	
+	LightStart : BOOL;
+	LightStop: BOOL;
+	LightRestart : BOOL;
+	
+	SystemOK :BOOL;
+	
+	//Operation buttons
+	Auto : BOOL;
+	Manual : BOOL;
+	CycleEnd : BOOL;
+	SetupConfirm : BOOL;
+	ManualMotorActive : BOOL;
+	ManualConveyorActive : BOOL;
+	ManualDisp1 : BOOL;
+	ManualDisp2 : BOOL;
+	ManualDisp3 : BOOL;
+	ManualDisp4 : BOOL;
+	ManualDisp5 : BOOL;
+	ManualDisp6 : BOOL;
+	ManualDisp7 : BOOL;
+	ManualDisp8 : BOOL;
+	ManualDisp9 : BOOL;
+	ManualDisp10 : BOOL;
+	SetupConfirmAll : BOOL;
+	SetupActivate : BOOL;
+	FreeWayMotor : BOOL;
+	
+	SetupDisp : ARRAY [1..10] OF BOOL;	
+	
+	
+	//Retain buttons
+	ESTOP_Retain : BOOL;
+	
+	//Seguimiento de cajas
+	ConvTimeMs    : DINT;                  // ms acumulados con el conveyor en marcha (parado = no avanza)
+	BoxEntry      : ARRAY[1..8] OF DINT;   // ConvTimeMs en el que entró cada caja (lista circular)
+	BoxWritten    : DINT;                  // cajas que han entrado en total
+	BoxFlushAt    : DINT;                  // para vaciar el seguimiento (ver punto 2)
+	BoxTrackReset : BOOL;                  // botón HMI: vaciar seguimiento tras retirar cajas a mano
+	
+	//Allowing signals
+	Rearm : BOOL := TRUE; //If true then the program is NOT in ESTOP
+	AllMotorsInHome     : BOOL;  // botón HMI para confirmar rearme completado
+	CountOrdersAffected : INT;   // contador de órdenes afectadas por ESTOP
+	AffectedOrders      : ARRAY[1..4] OF ESTOPOrderRecord;
+	
+	//Timers
+	BoxExitTimer    : ARRAY[1..4] OF TON;  // uno por slot de orden, 25s desde entrada
+	BoxExitSlot     : ARRAY[1..4] OF BOOL; // TRUE cuando el timer venció (caja "salió")
+	
+	//Actuators
+	conveyor : BOOL;
+	ConveyorESTOP        : BOOL;  // señal del ESTOP físico del conveyor
+	ConveyorESTOP2        : BOOL;
+	ConveyorAvailable    : BOOL;  // GVL.conveyor AND NOT GVL.ConveyorESTOP
+	
+	//popUps´
+	PopUpMotorNotInHome : BOOL; //ESTOP sequence
+	PopUpDecisionNotEnoughProducts : BOOL; //not enough products in one or more dispensers
+	NotEnoughConfirm : BOOL := %QX211.5;//continue with the order button
+	NotEnoughCancel : BOOL:= %QX211.6;//cancel order buttons
+	NotEnoughActivate : BOOL := %QX211.7; //button to activate dispensers
+	NotEnoughDeAct : BOOL := %QX212.0; // deactivate button
+	
+	DispenseNotDispense : BOOL; //popup to activate or deactivate the dispensers
+	
+	// Setup buttons
+	
+	ButtonsArray : ARRAY[0..9] OF BOOL;
+	
+	// alarms
+	Alarm0 : BOOL; // Estop pressed
+	Alarm1 : BOOL; //sistem in alarm
+	Alarm2 : BOOL; //Automatic and Manual activated
+	Alarm3 : BOOL; // Not information in all dispensers
+	Alarm4 : BOOL; //Invalid settings in dispensers
+	Alarm5 : BOOL; //No dispenser is active
+	Alarm6 : BOOL; //Order void
+	Alarm7 : ARRAY[0..9] OF BOOL; //Not enough products to dispense
+	Alarm8 : ARRAY [1..10]OF BOOL; //Dispenser in order not active
+	Alarm9 : ARRAY [1..10] OF BOOL; //motor stuk -> not in home after x time on activation
+	Alarm10 : ARRAY [1..10] OF BOOL; // alarms for stuck
+	Alarm11 : BOOL; // More than one button in manual mode pressed
+	Alarm12 : ARRAY [1..10] OF BOOL; // verification counthome vs countdispensed
+	Alarm13 : BOOL; //
+	Alarm14 : BOOL; 
+	Alarm15 : BOOL; //
+	Alarm16 : BOOL; //
+	
+	Alarm_QueueFull : BOOL;
+	AlarmLevelZero : ARRAY[1..10] OF BOOL;
+	WarningLevelLow : ARRAY[1..10] OF BOOL;
+	
+	AnyStopRequest : BOOL;
+    Alarm_DispenseTimeout : ARRAY[1..5] OF BOOL;
+	
+	// Warnings
+	Warning0 : BOOL;
+	Warning1 : BOOL; //HalfOrder being performed
+	Warning2 : BOOL; // Not all needed dispensers are active
+	Warning3 : BOOL; //NoBOXWarning
+	Warning4 : BOOL; //No sensor dispensed after motor active manual
+	Warning5 : BOOL;
+	Warning6 : BOOL;
+	Warning7 : BOOL;
+	Warning8 : BOOL;
+	Warning9 : BOOL;
+	
+	//Alarm Manager
+	Alarm3_Acked          : BOOL;
+	PopUpMissingSetUp     : BOOL;
+	Alarm_OrderTimeout    : BOOL;
+	Alarm_QueueDesync     : BOOL;
+	Alarm_SensorFault     : ARRAY[1..5] OF BOOL;
+	OrderTimeoutThreshold : TIME := T#5M;
+	Alarm11_AckRequest    : BOOL;   // el popup de Alarm11 pide al operario que acepte
+	Light_Red             : BOOL;
+	Light_Yellow          : BOOL;
+	Light_Green           : BOOL;
+	SensorIn              : ARRAY[1..5] OF BOOL; // si no los tenés ya como array
+	SensorOut             : ARRAY[1..5] OF BOOL;
+	StopRequestArr        : ARRAY[1..5] OF BOOL; // copia de StopRequest de cada sección
+	AckAlarm11            : BOOL;
+	
+	AckAlarm3Setup : BOOL; //botón del popup de las alarmas 5-7
+	 
+	//HIstory
+	History      : ARRAY[1..20] OF OrderHistory;  // últimas 20 órdenes
+	HistoryHead  : INT := 1;  // puntero circular (apunta al slot más antiguo, que es el próximo a sobrescribir)
+	HistoryCount : INT := 0;  // cuántas hay (0..20)
+	CompletedOrdersQueue : ARRAY[1..7] OF STRING; // cola de IDs de órdenes completadas recientes
+	CompletedOrderTimer  : ARRAY[1..7] OF TON;    // timer 7s por posición (declarar en AlarmManager o HMI_DataManager)
+	
+	//HMI
+	
+	DailyReset           : BOOL;   // botón HMI reset diario
+	OrdersCompletedToday : INT;    // órdenes completadas en el día
+	AlarmsCounter        : INT;    // contador alarmas del día
+	WarningsCounter      : INT;    // contador warnings del día
+	ItemsDispensedToday  : ARRAY[1..10] OF INT; // items por dispensador hoy
+	CycleTimeMs          : DINT;   // tiempo de ciclo en ms para el HMI
+	NoDispFail           : INT;    // dispensadores en fallo
+	NoDispWar            : INT;    // dispensadores en warning
+	NoDispOff            : INT;    // dispensadores inactivos
+	TotalItemsDispensed     : DINT;  // acumulado total desde arranque del PLC
+	TotalItemsDispensedToday: INT;   // acumulado del día (se resetea con DailyReset)
+	
+	 // Estados por pantalla (calculados aquí)
+	DispOverviewState    : ARRAY[1..10] OF INT;
+	DispInsufStockState  : ARRAY[1..10] OF INT;
+	DispMissingSetup     : ARRAY[1..10] OF INT;
+	DispMotorsInHome     : ARRAY[1..10] OF INT;
+	 // Alarmas/warnings: flancos para contadores
+	PrevAnyActionAlarm   : BOOL;
+	PrevAnyWarning       : BOOL;
+	
+	 // Cola de órdenes completadas para display (máx 4 visibles)
+	CompletedOrderDisplay : ARRAY[1..4] OF STRING;
+	
+	//SKUIDs for sending to HMI
+	SKURegistersDisp : ARRAY[1..10, 0..5] OF WORD;
+	
+END_VAR
