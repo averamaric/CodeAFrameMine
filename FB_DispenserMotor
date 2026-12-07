@@ -1,0 +1,501 @@
+FUNCTION_BLOCK FB_DispenserMotor
+VAR_IN_OUT
+	Disp : Dispenser;
+	
+END_VAR
+VAR_INPUT
+	AllowDispense : BOOL; 
+    DispenserNumber : INT;
+	ExternalControl : BOOL;
+	
+END_VAR
+VAR_OUTPUT
+	CountDispensed : INT;
+END_VAR
+VAR
+	
+	// 0 = IDLE, 1 = RUNNING (motor ON), 2 = VERIFYING_HOME (motor OFF, esperando sensor)
+    MotorPhase       : INT := 0;	
+
+	WaitMotor : TON; // not at home
+    WaitDispensed : TON; // watchdog stuck (reseted with each detected product)
+    WaitVerifyHome   : TON;  // timer 200ms para HomeTriggered en caso peor
+	
+	TriggerDispensed : F_TRIG;
+    TriggerDisp3_5 : R_TRIG;
+	TriggerDispVar : BOOL;
+	
+	TrigHome         : R_TRIG;
+    HomeTriggered    : BOOL;   // flag: el sensor inHome disparó durante este ciclo
+    CountHome        : INT;    // cuántas veces disparó inHome en esta tanda
+	
+	StartDelay : TON;
+	StartOk    : BOOL;
+	
+	CountHomeAUX        : INT := 0;
+	CountDispAUX        : INT := 0;
+	comparacionAUX      : INT := 0;
+	
+	WaitAlarm12Check : TON;      // timer 700ms antes de verificar Alarm12
+    PendingAlarm12   : BOOL;     // flag: tanda completa, esperando verificación
+	
+	MotorPattern  : ARRAY[1..2, 0..6] OF TIME := [
+        // tipo 1 (180 RPM)
+		T#1000MS, T#1000MS, T#1000MS, T#900MS, T#1000MS, T#900MS, T#1000MS, 
+		// tipo 2 (160 RPM)
+		T#1200MS, T#1200MS, T#1200MS, T#1200MS, T#1200MS, T#1200MS, T#1100MS
+    ];
+	
+	// Closed loop control Motor
+	tStart : TIME;   tNow, tFirst, tLast, CutMs, e : DINT;
+	NRev, HomeEdges : INT;
+	EarlyEdge : BOOL;   Settle : TON;
+	MissCount : INT;
+	RunCount : INT;
+	corr        : DINT;
+	AfterEdgeMs : DINT;   // diagnóstico: ms de motor ON después del sensor
+	tFirstPrev      : DINT;
+	tFirstPrevValid : BOOL;
+	
+	RevTimer : TON;   // protección: tiempo máximo por vuelta
+	
+	//PatternToggle : ARRAY[0..6] OF INT := [0, 0, 1, 0, 1, 1, 0]; // 900→0, 800→1
+	MT : INT;
+	
+	PatternIndex  : INT := 0;
+	
+	MotorCycleToggle : BOOL := FALSE;
+	T_motor          : TIME;
+	qtyIdx           : INT;
+	
+	Running          : BOOL; // motor en marcha, completando el ciclo hasta inHome
+    PendingStop      : BOOL; 
+	
+	TrigSensorLevel : R_TRIG;
+	LatchSensorLevel : BOOL;
+	TimerSensorLevel : TON;
+	DeactivatedByLevel : BOOL; //auxiliary for replenishment of dispenser
+	
+	
+END_VAR
+
+	
+(* --- Restauración de nivel (independiente del modo) --- *)
+TrigSensorLevel(CLK := Disp.SensorLevel);
+ 
+IF TrigSensorLevel.Q AND DeactivatedByLevel THEN
+    LatchSensorLevel := TRUE;
+END_IF;
+IF TrigSensorLevel.Q AND NOT DeactivatedByLevel AND Disp.Level < Disp.LevelDefault THEN
+    LatchSensorLevel := TRUE;
+END_IF;
+ 
+TimerSensorLevel(IN := LatchSensorLevel AND Disp.SensorLevel, PT := T#3S);
+ 
+IF NOT Disp.SensorLevel THEN
+    LatchSensorLevel := FALSE;
+END_IF;
+ 
+IF TimerSensorLevel.Q AND DeactivatedByLevel THEN
+    Disp.Level         := Disp.LevelDefault;
+    Disp.Active        := TRUE;
+    DeactivatedByLevel := FALSE;
+    GVL_PRG.AlarmLevelZero[DispenserNumber]  := FALSE;
+    GVL_PRG.WarningLevelLow[DispenserNumber] := FALSE;
+    LatchSensorLevel := FALSE;
+    TimerSensorLevel(IN := FALSE, PT := T#3S);
+ELSIF TimerSensorLevel.Q AND NOT DeactivatedByLevel AND Disp.Level < Disp.LevelDefault THEN
+    Disp.Level         := Disp.LevelDefault;
+    DeactivatedByLevel := FALSE;
+    GVL_PRG.AlarmLevelZero[DispenserNumber]  := FALSE;
+    GVL_PRG.WarningLevelLow[DispenserNumber] := FALSE;
+    LatchSensorLevel := FALSE;
+    TimerSensorLevel(IN := FALSE, PT := T#3S);
+END_IF;
+ 
+(* --- Control externo (rearme / manual) --- *)
+IF ExternalControl THEN
+    Running     := FALSE;
+    PendingStop := FALSE;
+    MotorPhase  := 0;
+    Disp.Motor  := FALSE;
+	HomeTriggered  := FALSE;
+    WaitMotor(IN := FALSE, PT := T#1S);
+    WaitVerifyHome(IN := FALSE, PT := T#300MS);
+    WaitDispensed(IN := FALSE, PT := T#1S500MS);
+	Settle(IN := FALSE);
+	StartDelay(IN := FALSE);
+	RunCount  := 0;
+	MissCount := 0;
+	RevTimer(IN := FALSE);
+	tFirstPrevValid := FALSE;
+    RETURN;
+END_IF;
+
+
+ 
+IF NOT Disp.Active THEN
+    // Limpiar alarmas si estaban activas de una sesión anterior
+    //GVL_PRG.Alarm10[DispenserNumber] := FALSE;
+    //GVL_PRG.AlarmLevelZero[DispenserNumber] := FALSE;
+    GVL_PRG.WarningLevelLow[DispenserNumber] := FALSE;
+    WaitDispensed(IN := FALSE, PT := T#1S500MS);
+    WaitMotor(IN := FALSE, PT := T#1S);
+    MotorPhase := 0;
+	Disp.Motor     := FALSE;
+	Running        := FALSE;
+	PendingStop    := FALSE;
+	HomeTriggered  := FALSE;
+	CountDispensed := 0;
+	CountHome      := 0;
+	WaitVerifyHome(IN := FALSE, PT := T#700MS);
+	Settle(IN := FALSE);
+	StartDelay(IN := FALSE);
+	RunCount  := 0;
+	RevTimer(IN := FALSE);
+	MissCount := 0;
+	tFirstPrevValid := FALSE;
+ELSE
+	MT := GVL_PRG.MotorType[DispenserNumber];
+	IF MT < 1 OR MT > 2 THEN MT := 1; END_IF;
+	TrigHome(CLK := Disp.inHome);
+	
+	(*
+	IF TrigHome.Q THEN
+		HomeTriggered := TRUE;
+		IF MotorPhase >= 1 THEN // OR MotorPhase = 2 
+			CountHome     := CountHome + 1;
+		END_IF;
+	END_IF;
+	*)
+	(*
+	tNow := TIME_TO_DINT(TIME() - tStart);      // se calcula en cada scan, la usa la fase 1
+	IF TrigHome.Q AND (MotorPhase = 1 OR MotorPhase = 2) THEN
+		IF HomeEdges = 0 AND tNow < GVL_PRG.MinEdgeMs THEN
+			EarlyEdge := TRUE;
+		ELSE
+			HomeEdges := HomeEdges + 1;
+			IF HomeEdges = 1 THEN
+				tFirst := tNow;
+				IF NRev >= 2 THEN
+					CutMs := tFirst + (NRev - 1) * GVL_Persistent.TrevMs[DispenserNumber]
+					       + GVL_Persistent.OverrunMs[DispenserNumber];
+				END_IF;
+			ELSIF MotorPhase = 1 THEN
+				GVL_Persistent.TrevMs[DispenserNumber] := GVL_Persistent.TrevMs[DispenserNumber]
+					+ ((tNow - tLast) - GVL_Persistent.TrevMs[DispenserNumber]) / 4;
+			END_IF;
+			tLast := tNow;
+		END_IF;
+	END_IF;
+	*)
+	
+	tNow := TIME_TO_DINT(TIME() - tStart);
+	
+	(* --- Watchdog de atascado (corre siempre que motor esté ON) --- *)
+	IF DispenserNumber <> 1 AND DispenserNumber <> 2 THEN
+		TriggerDisp3_5 ( CLK := Disp.Dispensed);
+		TriggerDispVar := TriggerDisp3_5.Q;
+	ELSE
+		TriggerDispensed(CLK := Disp.Dispensed);
+		TriggerDispVar := TriggerDispensed.Q;
+	END_IF
+	
+	(* --- Conteo de producto: fases 1, 2 y 3 --- *)
+	IF TriggerDispVar AND MotorPhase >= 1 THEN
+		CountDispensed := CountDispensed + 1;
+		CountDispAUX := CountDispAux + 1;
+		GVL_PRG.TotalItemsDispensed      := GVL_PRG.TotalItemsDispensed + 1;
+		GVL_PRG.TotalItemsDispensedToday := GVL_PRG.TotalItemsDispensedToday + 1;
+		GVL_PRG.ItemsDispensedToday[DispenserNumber] := GVL_PRG.ItemsDispensedToday[DispenserNumber] + 1;
+		IF NOT Disp.SensorLevel THEN
+			Disp.Level := Disp.Level - 1;
+			DeactivatedByLevel := TRUE;
+		END_IF;
+		GVL_PRG.Alarm10[DispenserNumber] := FALSE;
+	END_IF;
+	
+	(* --- Watchdog de atasco: solo con el motor girando --- *)
+	WaitDispensed(IN := (MotorPhase = 1) AND Disp.Motor AND NOT TriggerDispVar, PT := T#1S600MS);
+	IF WaitDispensed.Q THEN
+		GVL_PRG.Alarm10[DispenserNumber] := TRUE;
+	END_IF;
+	 
+	GVL_PRG.WarningLevelLow[DispenserNumber] := (Disp.Level <= Disp.LevelWarningThreshold);
+	 
+	IF Disp.Level = 0 THEN
+		Disp.Active := FALSE;
+		GVL_PRG.AlarmLevelZero[DispenserNumber] := TRUE;
+	END_IF;
+	 
+	(* --- Máquina de fases del motor --- *)
+	CASE MotorPhase OF
+	 
+	0: // IDLE — esperando permiso para arrancar
+		Disp.Motor  := FALSE;
+		Running     := FALSE;
+		HomeTriggered := FALSE; 
+	 	StartOk := AllowDispense AND Disp.Active AND Disp.QtyQueue[1] > 0 AND Disp.Level > 0;
+		StartDelay(IN := StartOk, PT := GVL_PRG.DispStartOffset[DispenserNumber]);
+
+		IF StartDelay.Q THEN
+    		StartDelay(IN := FALSE, PT := GVL_PRG.DispStartOffset[DispenserNumber]);
+			//IF AllowDispense AND Disp.Active AND Disp.QtyQueue[1] > 0 AND Disp.Level > 0 THEN
+			//T_motor := MotorPattern[PatternIndex];
+			// Calcular tiempo de este ciclo según cantidad y toggle*)
+			//qtyIdx := Disp.QtyQueue[1];
+			(*
+			IF qtyIdx > 4 THEN qtyIdx := 4; END_IF;
+			
+			IF qtyIdx <= 1 THEN
+				T_motor := MotorPattern[MT, PatternIndex];
+			ELSE
+				T_motor := GVL_PRG.MotorTime[MT, qtyIdx];
+			END_IF; 
+			*)
+	 		
+			NRev := LIMIT(1, Disp.QtyQueue[1] - CountDispensed, 4);
+			tStart := TIME();  HomeEdges := 0;  EarlyEdge := FALSE;  tFirst := 0;  tLast := 0;
+			(*
+			IF GVL_Persistent.TrevMs[DispenserNumber] = 0 THEN
+				GVL_Persistent.TrevMs[DispenserNumber]    := GVL_PRG.TrevDefault[MT];
+				GVL_Persistent.OverrunMs[DispenserNumber] := GVL_Persistent.P_OverrunInit[DispenserNumber];  // nueva
+				tFirstPrevValid := FALSE;                                                                    // nueva
+			END_IF;
+			*)			
+			(*
+			IF GVL_Persistent.TrevMs[DispenserNumber] = 0 THEN
+				GVL_Persistent.TrevMs[DispenserNumber] := GVL_PRG.TrevDefault[MT];
+			END_IF;
+			*)
+			(*
+			IF NRev = 1 THEN
+				CutMs := GVL_Persistent.P_TargetEdgeMs[DispenserNumber] + GVL_Persistent.OverrunMs[DispenserNumber];
+			ELSE
+				CutMs := 0;        // se calcula al ver el primer flanco
+			END_IF;
+			*)
+			
+			HomeEdges := 0;
+			tStart    := TIME();
+			RevTimer(IN := FALSE);
+			Running    := TRUE;
+			PendingStop := FALSE;
+			RunCount := RunCount + 1;
+			MotorPhase := 1;
+		END_IF;
+	 
+	1: // RUNNING — motor ON durante T_motor
+		Disp.Motor := TRUE;
+	 
+		//WaitMotor(IN := TRUE, PT := T_motor);
+	 
+		IF NOT AllowDispense THEN
+			PendingStop := TRUE;
+		END_IF;
+	 
+	 	RevTimer(IN := TRUE, PT := GVL_PRG.MaxRevTime[MT]);
+	 	
+		(*
+		IF WaitMotor.Q THEN
+			// Apagar motor y pasar a verificación de home
+			Disp.Motor := FALSE;
+			WaitMotor(IN := FALSE, PT := T_motor);
+			WaitVerifyHome(IN := FALSE, PT := T#200MS); // reset antes de usar
+			MotorPhase := 2;
+		END_IF;
+		*)
+		(*
+		IF (CutMs > 0 AND tNow >= CutMs) OR tNow > 6000 THEN   // 6 s = protección
+			Disp.Motor := FALSE;
+			MotorPhase := 2;
+		END_IF;
+		*)
+		
+		IF TrigHome.Q AND tNow >= GVL_PRG.MinEdgeMs THEN
+			HomeEdges := HomeEdges + 1;
+			CountHome := CountHome + 1;
+			CountHomeAux := CountHomeAux + 1;
+			RevTimer(IN := FALSE);          // empieza a contar la siguiente vuelta
+			IF HomeEdges >= NRev OR PendingStop THEN
+				Disp.Motor := FALSE;         // parar en el sensor
+				MotorPhase := 2;
+			END_IF;
+		ELSIF RevTimer.Q THEN               // no llegó a home a tiempo → atasco / fallo
+			Disp.Motor := FALSE;
+			GVL_PRG.Alarm9[DispenserNumber] := TRUE;
+			Running     := FALSE;
+			PendingStop := FALSE;
+			MotorPhase  := 0;
+		END_IF;
+	 
+	2: 
+		Disp.Motor := FALSE;
+
+		Settle(IN := TRUE, PT := T#400MS); // > tiempo de inercia
+		IF Settle.Q THEN
+			Settle(IN := FALSE);
+
+			//AfterEdgeMs := CutMs - tFirst;
+
+			// --- Aprender de cómo ARRANCÓ este giro (consecuencia del anterior) ---
+			(*
+			IF EarlyEdge THEN
+				corr := GVL_PRG.MaxCorrLateMs;
+				tFirstPrevValid := FALSE;
+			ELSIF HomeEdges >= 1 THEN
+				e := tFirst - GVL_Persistent.P_TargetEdgeMs[DispenserNumber];
+				IF e < -GVL_Persistent.P_TolEarlyMs[DispenserNumber] THEN
+					corr := LIMIT(-GVL_PRG.MaxCorrEarlyMs,
+					              e * GVL_Persistent.P_GainEarlyPct[DispenserNumber] / 100, 0);
+				ELSIF e > GVL_Persistent.P_TolLateMs[DispenserNumber] THEN
+					corr := LIMIT(0, e * GVL_Persistent.P_GainLatePct[DispenserNumber] / 100,
+					              GVL_PRG.MaxCorrLateMs);
+				ELSE
+					corr := 0;
+				END_IF;
+				// deriva: si llega antes que el giro anterior, quitar tiempo aunque esté en tolerancia
+				(*
+				IF tFirstPrevValid AND tFirst < tFirstPrev THEN
+					corr := corr + (tFirst - tFirstPrev) * GVL_Persistent.P_DriftPct[DispenserNumber] / 100;
+				END_IF;
+				*)
+				
+				// deriva simétrica: si tFirst baja respecto al giro anterior se quita tiempo, si sube se añade
+				IF tFirstPrevValid AND ABS(tFirst - tFirstPrev) > GVL_PRG.DriftDeadbandMs THEN
+					corr := corr + (tFirst - tFirstPrev) * GVL_Persistent.P_DriftPct[DispenserNumber] / 100;
+				END_IF;
+				corr := LIMIT(-GVL_PRG.MaxCorrEarlyMs, corr, GVL_PRG.MaxCorrLateMs);   // límite total por giro
+				
+				tFirstPrev      := tFirst;
+				tFirstPrevValid := TRUE;
+			ELSE
+				corr := 0;
+			END_IF;
+
+			GVL_Persistent.OverrunMs[DispenserNumber] := LIMIT(GVL_PRG.OverrunMin,
+				GVL_Persistent.OverrunMs[DispenserNumber] + corr,
+				GVL_Persistent.P_OverrunMax[DispenserNumber]);
+			*)
+
+			IF CountDispensed >= Disp.QtyQueue[1] OR Disp.Level = 0 THEN   // tanda completa
+				Disp.EndDispense := TRUE;
+				Disp.QtyQueue[1] := 0;
+				Running          := FALSE;
+				PendingStop      := FALSE;
+				PendingAlarm12   := TRUE;
+				RunCount         := 0;
+				MotorPhase       := 3;
+
+			ELSIF PendingStop THEN                     // Stop: conservar contadores
+				PendingStop := FALSE;
+				Running     := FALSE;
+				MotorPhase  := 0;
+
+			ELSIF RunCount >= Disp.QtyQueue[1] + 2 THEN   // protección: no sale producto
+				GVL_PRG.Alarm10[DispenserNumber] := TRUE;
+				Running     := FALSE;
+				PendingStop := FALSE;
+				RunCount    := 0;
+				MotorPhase  := 0;
+
+			ELSE    // faltan productos: otro giro
+				MotorPhase := 0; // la fase 0 prepara el giro con lo que falta
+			END_IF;
+		END_IF;
+		
+		// VERIFYING_HOME — motor OFF, esperar confirmación de home
+		(*
+		Disp.Motor := FALSE;
+	 
+		WaitVerifyHome(IN := NOT HomeTriggered, PT := T#300MS);
+	 	
+		IF HomeTriggered OR WaitVerifyHome.Q THEN
+	 
+			IF HomeTriggered THEN
+				GVL_PRG.Alarm9[DispenserNumber] := FALSE;
+				PatternIndex := (PatternIndex + 1) MOD 7;
+			ELSE
+				// Timer venció sin HomeTriggered: Alarm9
+				GVL_PRG.Alarm9[DispenserNumber] := TRUE;
+			END_IF;
+	 
+			WaitVerifyHome(IN := FALSE, PT := T#200MS);
+	 
+			// Avanzar patrón solo si home fue confirmado
+			
+			HomeTriggered := FALSE; // reset para el próximo ciclo
+	 
+			// Verificar si la tanda terminó
+			IF GVL_PRG.Alarm9[DispenserNumber] THEN
+				Running    := FALSE;
+				PendingStop := FALSE;
+				MotorPhase := 0;
+	 
+			// Tanda completa: verificar cruce CountHome vs CountDispensed
+			ELSIF CountDispensed >= Disp.QtyQueue[1] OR Disp.Level = 0 THEN
+				//IF CountHome <> CountDispensed THEN
+				//	GVL_PRG.Alarm12[DispenserNumber] := TRUE;
+				//	Disp.Active := FALSE; // AlarmManager limpiará la cola
+				//END_IF;
+				Disp.EndDispense   := TRUE;
+				Disp.QtyQueue[1]   := 0;
+				//CountDispensed     := 0;
+				//CountHome          := 0;
+				Running            := FALSE;
+				PendingStop        := FALSE;
+				MotorPhase         := 3;
+				PendingAlarm12 := TRUE;
+	 
+			// Stop solicitado: parar limpiamente pero NO limpiar contadores
+			// para poder reanudar desde donde quedó cuando se suelte el Stop
+			ELSIF PendingStop THEN
+				PendingStop := FALSE;
+				Running     := FALSE;
+				// CountDispensed y CountHome se conservan
+				MotorPhase  := 0;
+	 
+			// Más productos pendientes: recalcular y continuar
+			ELSE
+				qtyIdx := Disp.QtyQueue[1] - CountDispensed;
+				IF qtyIdx < 1 THEN qtyIdx := 1; END_IF;
+				IF qtyIdx > 4 THEN qtyIdx := 4; END_IF;
+	 
+				IF qtyIdx <= 1 THEN
+					T_motor := MotorPattern[MT, PatternIndex];
+				ELSE
+					T_motor := GVL_PRG.MotorTime[MT, qtyIdx];
+				END_IF;
+	 
+				MotorPhase := 1;
+			END_IF;
+	
+		END_IF;
+		*)
+	3: // ESPERA VERIFICACIÓN ALARM12
+		Disp.Motor := FALSE;
+		WaitAlarm12Check(IN := PendingAlarm12, PT := T#700MS);
+	
+		IF WaitAlarm12Check.Q THEN
+			WaitAlarm12Check(IN := FALSE, PT := T#700MS);
+			PendingAlarm12 := FALSE;
+	
+			// Ahora sí verificar con CountHome ya actualizado
+			IF CountHome <> CountDispensed THEN
+				GVL_PRG.Alarm12[DispenserNumber] := TRUE;
+				Disp.Active := FALSE;
+			END_IF;
+	
+			//Disp.EndDispense   := TRUE;
+			//Disp.QtyQueue[1]   := 0;
+			CountDispensed     := 0;
+			CountHome          := 0;
+			Running            := FALSE;
+			PendingStop        := FALSE;
+			MotorPhase         := 0;
+		END_IF;
+	 
+	END_CASE
+
+END_IF;
+
