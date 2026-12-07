@@ -78,7 +78,7 @@ AnyWarning :=
     GVL_PRG.Alarm_OrderTimeout OR
     GVL_PRG.Alarm_DispenseTimeout[1] OR GVL_PRG.Alarm_DispenseTimeout[2] OR
     GVL_PRG.Alarm_DispenseTimeout[3] OR GVL_PRG.Alarm_DispenseTimeout[4] OR
-    GVL_PRG.Alarm_DispenseTimeout[5] OR
+    GVL_PRG.Alarm_DispenseTimeout[5] OR GVL_PRG.Alarm_OrderInvalid OR
     GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
     GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
     GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR
@@ -288,7 +288,10 @@ NoItemsSensorLevelDisp8  := GVL_PRG.D[8].SensorLevel;
 NoItemsSensorLevelDisp9  := GVL_PRG.D[9].SensorLevel;
 NoItemsSensorLevelDisp10 := GVL_PRG.D[10].SensorLevel;
  
-StringToSKURegisters(sInput := GVL_PRG.D[1].SKUID, DispNumber := 1);
+// SKU de los 10 dispensadores en registros para el HMI (antes solo D[1])
+FOR j := 1 TO 10 DO
+    StringToSKURegisters(sInput := GVL_PRG.D[j].SKUID, DispNumber := j);
+END_FOR;
 
 // Dispensador seleccionado en Manual (el primero marcado, igual que el IF/ELSIF anterior)
 SelBtn[1] := GVL_PRG.ManualDisp1;

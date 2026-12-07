@@ -14,6 +14,9 @@ VAR
 
     PrevNumBoxes    : INT;  // para detectar que se liberó un hueco
     FetchNow        : BOOL; // pedir sin esperar API_RetryInterval
+
+    HttpWatchdog    : TON;  // por si acaso: la petición HTTP no termina nunca
+    q               : INT;  // qtyN leído
 END_VAR
 
 CASE State OF
@@ -23,6 +26,7 @@ CASE State OF
    ========================================================= *)
 0:
     xTriggerHttp := FALSE;
+    HttpWatchdog(IN := FALSE);
     RetryTimer(IN := TRUE, PT := GVL_PRG.API_RetryInterval);
 
     // Se liberó un hueco (terminó una orden): pedir la siguiente sin esperar al intervalo
@@ -48,6 +52,13 @@ CASE State OF
    1: HTTP EN CURSO
    ========================================================= *)
 1:
+    // Watchdog (por si acaso): HttpGet ya tiene tTimeout 10s; si aun así no termina,
+    // a los API_HttpWatchdog se baja xTrigger (aborta la petición) y se vuelve a 0.
+    HttpWatchdog(IN := TRUE, PT := GVL_PRG.API_HttpWatchdog);
+    IF HttpWatchdog.Q THEN
+        xTriggerHttp := FALSE;
+    END_IF;
+
     HttpGet(
         sURI            := GVL_PRG.API_URL,
         sUser           := '',
@@ -60,7 +71,10 @@ CASE State OF
         xTrigger        := xTriggerHttp
     );
  
-    IF NOT xTriggerHttp THEN
+    IF HttpWatchdog.Q THEN
+        GVL_PRG.Alarm_APIError := TRUE;
+        State := 0;
+    ELSIF NOT xTriggerHttp THEN
         GVL_PRG.Debug_RxBytes := HttpGet.udiRxNBytes;
  
         IF HttpGet.xError THEN
@@ -100,15 +114,19 @@ CASE State OF
     );
     iQty := STRING_TO_INT(JsonKey.sValue);
  
-    // Protección: truncar a 10 productos máximo (límite del struct Order)
-    IF iQty > 10 THEN
-        GVL_PRG.Alarm_APIError := TRUE; // orden con más productos de los soportados
-        iQty := 10;
+    // Más de 10 líneas (límite del struct Order) o negativo: la orden se descarta
+    // entera (antes se recortaba a 10 y se perdían productos sin avisar).
+    // iQty = 0 sigue llegando a OrderManager, que la trata como orden vacía (Alarm6).
+    IF iQty > 10 OR iQty < 0 THEN
+        GVL_PRG.Alarm_OrderInvalid := TRUE;
+        GVL_PRG.InvalidOrderID     := GVL_PRG.IncomingOrder.ID;
+        i     := 0;
+        State := 0;
+    ELSE
+        GVL_PRG.IncomingOrder.DiferentProductQty := iQty;
+        i     := 0;
+        State := 4;
     END_IF;
- 
-    GVL_PRG.IncomingOrder.DiferentProductQty := iQty;
-    i     := 0;
-    State := 4;
  
  
 (* =========================================================
@@ -143,9 +161,17 @@ CASE State OF
         paJsonData := ADR(RxBuffer),
         udiSizeData:= HttpGet.udiRxNBytes
     );
-    GVL_PRG.IncomingOrder.SKUIDs[i*2+1] := JsonKey.sValue;
- 
-    i := i + 1;
-    State := 4; // volver a 4: lee el siguiente sku, o cierra si ya no hay más
+    // Cantidad <= 0 o no numérica (STRING_TO_INT devuelve 0): la orden se descarta entera
+    q := STRING_TO_INT(JsonKey.sValue);
+    IF q <= 0 THEN
+        GVL_PRG.Alarm_OrderInvalid := TRUE;
+        GVL_PRG.InvalidOrderID     := GVL_PRG.IncomingOrder.ID;
+        i     := 0;
+        State := 0;
+    ELSE
+        GVL_PRG.IncomingOrder.SKUIDs[i*2+1] := JsonKey.sValue;
+        i := i + 1;
+        State := 4; // volver a 4: lee el siguiente sku, o cierra si ya no hay más
+    END_IF;
  
 END_CASE

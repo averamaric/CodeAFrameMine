@@ -245,7 +245,7 @@ AnyWarning :=
     GVL_PRG.Alarm_OrderTimeout OR
     GVL_PRG.Alarm_DispenseTimeout[1] OR GVL_PRG.Alarm_DispenseTimeout[2] OR
     GVL_PRG.Alarm_DispenseTimeout[3] OR GVL_PRG.Alarm_DispenseTimeout[4] OR
-    GVL_PRG.Alarm_DispenseTimeout[5] OR
+    GVL_PRG.Alarm_DispenseTimeout[5] OR GVL_PRG.Alarm_OrderInvalid OR
     GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
     GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
     GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR

@@ -15,6 +15,9 @@ VAR_GLOBAL
 	Alarm_APIError    : BOOL;
 	API_LastErrorCode : UINT;
 	Debug_RxBytes : UDINT;
+	Alarm_OrderInvalid : BOOL;   // orden descartada por APIClient: >10 líneas o qty no válida (<=0 / no numérica)
+	InvalidOrderID     : STRING; // ID de la última orden descartada
+	API_HttpWatchdog   : TIME := T#20S; // por si acaso: aborta la petición HTTP si no termina (tTimeout es 10s)
 
 	
 	//Initialisation variable

@@ -189,9 +189,8 @@ GVL_PRG.SystemOK := SystemOK;
 SystemOKMan := GVL_PRG.Rearm AND GVL_PRG.Start
             AND NOT GVL_PRG.Stop AND NOT GVL_PRG.Reset AND NOT GVL_PRG.Auto;
 
-// --- Gestión de órdenes: corre siempre, independiente de Auto/Manual ---
-OrderManager();
-PopUpDecisionManager();
+// OrderManager y PopUpDecisionManager NO se llaman aquí: ya corren en su propia
+// entrada de la tarea de 10ms. Llamarlos también aquí los ejecutaba dos veces por ciclo.
 
 GVL_PRG.ConveyorAvailable := GVL_PRG.conveyor AND NOT (GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2); 
 
