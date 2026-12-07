@@ -15,6 +15,8 @@ Disp.OrderIndexQueue[1] := Disp.OrderIndexQueue[2];
 Disp.OrderIndexQueue[2] := Disp.OrderIndexQueue[3];
 Disp.OrderIndexQueue[3] := 0;
  
+Disp.ShiftCount := Disp.ShiftCount + 1; // aviso al FB_DispenserMotor: cambió la orden en posición 1
+
 IF Disp.QueueCount > 0 THEN
     Disp.QueueCount := Disp.QueueCount - 1;
 END_IF

@@ -131,6 +131,10 @@ IF GVL_PRG.ESTOP_Retain = TRUE AND GVL_PRG.ESTOP = TRUE THEN
                             // Volcar al historial como incompleta
                             GVL_PRG.History[GVL_PRG.HistoryHead].ID          := GVL_PRG.Orders[i].ID;
                             GVL_PRG.History[GVL_PRG.HistoryHead].CompletedOK := FALSE;
+                            GVL_PRG.History[GVL_PRG.HistoryHead].DiferentProductQty := GVL_PRG.Orders[i].DiferentProductQty;
+                            GVL_PRG.History[GVL_PRG.HistoryHead].SKUIDs             := GVL_PRG.Orders[i].SKUIDs;
+                            GVL_PRG.History[GVL_PRG.HistoryHead].CompletedWithError := TRUE; // interrumpida por ESTOP
+                            GVL_PRG.History[GVL_PRG.HistoryHead].FailedDispensers   := GVL_PRG.Orders[i].FailedDispensers;
                             GVL_PRG.HistoryHead := GVL_PRG.HistoryHead MOD 20 + 1;
                             IF GVL_PRG.HistoryCount < 20 THEN
                                 GVL_PRG.HistoryCount := GVL_PRG.HistoryCount + 1;

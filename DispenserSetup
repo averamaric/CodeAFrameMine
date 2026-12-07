@@ -7,6 +7,9 @@ VAR
 	numbutton : INT;
 	count : INT;
 	countmeno : INT;	
+	k         : INT;
+	sel       : INT;  // dispensador seleccionado en Setup
+	alarm4Aux : BOOL;
 END_VAR
 
 
@@ -29,305 +32,43 @@ numbutton := SetupButtonCheck();
  
 IF numbutton = 1 THEN
  
-    IF (GVL_PRG.SetupDisp[1] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[1].SKUID       := Transform_String();
-        GVL_PRG.D[1].Height      := String10;
-        GVL_PRG.D[1].Weight      := String11;
-        GVL_PRG.D[1].Level       := %QW3;
-		GVL_PRG.D[1].LevelDefault := %QW3;
-        GVL_PRG.D[1].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[1].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[1].Set         := TRUE;
-		GVL_PRG.D[1].Description[0] := String12;
-		GVL_PRG.D[1].Description[1] := String13;
-		GVL_PRG.D[1].Description[2] := String14;
-		GVL_PRG.D[1].Description[3] := String15;
-		GVL_PRG.D[1].Description[4] := String16;
-		GVL_PRG.D[1].Description[5] := String17;
-		GVL_PRG.D[1].Description[6] := String18;
-		GVL_PRG.D[1].Description[7] := String19;
-		GVL_PRG.D[1].Description[8] := String20;
-		GVL_PRG.D[1].Description[9] := String21;
-		GVL_PRG.D[1].Description[10] := String22;
-		GVL_PRG.D[1].Description[11] := String23;
-		GVL_PRG.D[1].Description[12] := String24;
-		GVL_PRG.D[1].Description[13] := String25;
-		GVL_PRG.D[1].Description[14] := String26;
-		GVL_PRG.D[1].Description[15] := String27;
-		GVL_PRG.D[1].Description[16] := String28;
-		GVL_PRG.D[1].Description[17] := String29;
-		GVL_PRG.D[1].Description[18] := String31;
-		GVL_PRG.D[1].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[2] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[2].SKUID       := Transform_String();
-        GVL_PRG.D[2].Height      := String10;
-        GVL_PRG.D[2].Weight      := String11;
-        GVL_PRG.D[2].Level       := %QW3;
-		GVL_PRG.D[2].LevelDefault := %QW3;
-        GVL_PRG.D[2].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[2].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[2].Set         := TRUE;
-		GVL_PRG.D[2].Description[0] := String12;
-		GVL_PRG.D[2].Description[1] := String13;
-		GVL_PRG.D[2].Description[2] := String14;
-		GVL_PRG.D[2].Description[3] := String15;
-		GVL_PRG.D[2].Description[4] := String16;
-		GVL_PRG.D[2].Description[5] := String17;
-		GVL_PRG.D[2].Description[6] := String18;
-		GVL_PRG.D[2].Description[7] := String19;
-		GVL_PRG.D[2].Description[8] := String20;
-		GVL_PRG.D[2].Description[9] := String21;
-		GVL_PRG.D[2].Description[10] := String22;
-		GVL_PRG.D[2].Description[11] := String23;
-		GVL_PRG.D[2].Description[12] := String24;
-		GVL_PRG.D[2].Description[13] := String25;
-		GVL_PRG.D[2].Description[14] := String26;
-		GVL_PRG.D[2].Description[15] := String27;
-		GVL_PRG.D[2].Description[16] := String28;
-		GVL_PRG.D[2].Description[17] := String29;
-		GVL_PRG.D[2].Description[18] := String31;
-		GVL_PRG.D[2].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[3] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[3].SKUID       := Transform_String();
-        GVL_PRG.D[3].Height      := String10;
-        GVL_PRG.D[3].Weight      := String11;
-        GVL_PRG.D[3].Level       := %QW3;
-		GVL_PRG.D[3].LevelDefault := %QW3;
-        GVL_PRG.D[3].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[3].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[3].Set         := TRUE;
-		GVL_PRG.D[3].Description[0] := String12;
-		GVL_PRG.D[3].Description[1] := String13;
-		GVL_PRG.D[3].Description[2] := String14;
-		GVL_PRG.D[3].Description[3] := String15;
-		GVL_PRG.D[3].Description[4] := String16;
-		GVL_PRG.D[3].Description[5] := String17;
-		GVL_PRG.D[3].Description[6] := String18;
-		GVL_PRG.D[3].Description[7] := String19;
-		GVL_PRG.D[3].Description[8] := String20;
-		GVL_PRG.D[3].Description[9] := String21;
-		GVL_PRG.D[3].Description[10] := String22;
-		GVL_PRG.D[3].Description[11] := String23;
-		GVL_PRG.D[3].Description[12] := String24;
-		GVL_PRG.D[3].Description[13] := String25;
-		GVL_PRG.D[3].Description[14] := String26;
-		GVL_PRG.D[3].Description[15] := String27;
-		GVL_PRG.D[3].Description[16] := String28;
-		GVL_PRG.D[3].Description[17] := String29;
-		GVL_PRG.D[3].Description[18] := String31;
-		GVL_PRG.D[3].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[4] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[4].SKUID       := Transform_String();
-        GVL_PRG.D[4].Height      := String10;
-        GVL_PRG.D[4].Weight      := String11;
-        GVL_PRG.D[4].Level       := %QW3;
-		GVL_PRG.D[4].LevelDefault := %QW3;
-        GVL_PRG.D[4].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[4].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[4].Set         := TRUE;
-		GVL_PRG.D[4].Description[0] := String12;
-		GVL_PRG.D[4].Description[1] := String13;
-		GVL_PRG.D[4].Description[2] := String14;
-		GVL_PRG.D[4].Description[3] := String15;
-		GVL_PRG.D[4].Description[4] := String16;
-		GVL_PRG.D[4].Description[5] := String17;
-		GVL_PRG.D[4].Description[6] := String18;
-		GVL_PRG.D[4].Description[7] := String19;
-		GVL_PRG.D[4].Description[8] := String20;
-		GVL_PRG.D[4].Description[9] := String21;
-		GVL_PRG.D[4].Description[10] := String22;
-		GVL_PRG.D[4].Description[11] := String23;
-		GVL_PRG.D[4].Description[12] := String24;
-		GVL_PRG.D[4].Description[13] := String25;
-		GVL_PRG.D[4].Description[14] := String26;
-		GVL_PRG.D[4].Description[15] := String27;
-		GVL_PRG.D[4].Description[16] := String28;
-		GVL_PRG.D[4].Description[17] := String29;
-		GVL_PRG.D[4].Description[18] := String31;
-		GVL_PRG.D[4].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[5] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[5].SKUID       := Transform_String();
-        GVL_PRG.D[5].Height      := String10;
-        GVL_PRG.D[5].Weight      := String11;
-        GVL_PRG.D[5].Level       := %QW3;
-		GVL_PRG.D[5].LevelDefault := %QW3;
-        GVL_PRG.D[5].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[5].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[5].Set         := TRUE;
-		GVL_PRG.D[5].Description[0] := String12;
-		GVL_PRG.D[5].Description[1] := String13;
-		GVL_PRG.D[5].Description[2] := String14;
-		GVL_PRG.D[5].Description[3] := String15;
-		GVL_PRG.D[5].Description[4] := String16;
-		GVL_PRG.D[5].Description[5] := String17;
-		GVL_PRG.D[5].Description[6] := String18;
-		GVL_PRG.D[5].Description[7] := String19;
-		GVL_PRG.D[5].Description[8] := String20;
-		GVL_PRG.D[5].Description[9] := String21;
-		GVL_PRG.D[5].Description[10] := String22;
-		GVL_PRG.D[5].Description[11] := String23;
-		GVL_PRG.D[5].Description[12] := String24;
-		GVL_PRG.D[5].Description[13] := String25;
-		GVL_PRG.D[5].Description[14] := String26;
-		GVL_PRG.D[5].Description[15] := String27;
-		GVL_PRG.D[5].Description[16] := String28;
-		GVL_PRG.D[5].Description[17] := String29;
-		GVL_PRG.D[5].Description[18] := String31;
-		GVL_PRG.D[5].Description[19] := String32;
+    // Dispensador seleccionado (numbutton = 1 garantiza que solo hay uno)
+    sel := 0;
+    FOR k := 1 TO 10 DO
+        IF GVL_PRG.SetupDisp[k] AND sel = 0 THEN
+            sel := k;
+        END_IF;
+    END_FOR;
 
-    ELSIF (GVL_PRG.SetupDisp[6] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[6].SKUID       := Transform_String();
-        GVL_PRG.D[6].Height      := String10;
-        GVL_PRG.D[6].Weight      := String11;
-        GVL_PRG.D[6].Level       := %QW3;
-		GVL_PRG.D[6].LevelDefault := %QW3;
-        GVL_PRG.D[6].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[6].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[6].Set         := TRUE;
-		GVL_PRG.D[6].Description[0] := String12;
-		GVL_PRG.D[6].Description[1] := String13;
-		GVL_PRG.D[6].Description[2] := String14;
-		GVL_PRG.D[6].Description[3] := String15;
-		GVL_PRG.D[6].Description[4] := String16;
-		GVL_PRG.D[6].Description[5] := String17;
-		GVL_PRG.D[6].Description[6] := String18;
-		GVL_PRG.D[6].Description[7] := String19;
-		GVL_PRG.D[6].Description[8] := String20;
-		GVL_PRG.D[6].Description[9] := String21;
-		GVL_PRG.D[6].Description[10] := String22;
-		GVL_PRG.D[6].Description[11] := String23;
-		GVL_PRG.D[6].Description[12] := String24;
-		GVL_PRG.D[6].Description[13] := String25;
-		GVL_PRG.D[6].Description[14] := String26;
-		GVL_PRG.D[6].Description[15] := String27;
-		GVL_PRG.D[6].Description[16] := String28;
-		GVL_PRG.D[6].Description[17] := String29;
-		GVL_PRG.D[6].Description[18] := String31;
-		GVL_PRG.D[6].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[7] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[7].SKUID       := Transform_String();
-        GVL_PRG.D[7].Height      := String10;
-        GVL_PRG.D[7].Weight      := String11;
-        GVL_PRG.D[7].Level       := %QW3;
-		GVL_PRG.D[7].LevelDefault := %QW3;
-        GVL_PRG.D[7].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[7].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[7].Set         := TRUE;
-		GVL_PRG.D[7].Description[0] := String12;
-		GVL_PRG.D[7].Description[1] := String13;
-		GVL_PRG.D[7].Description[2] := String14;
-		GVL_PRG.D[7].Description[3] := String15;
-		GVL_PRG.D[7].Description[4] := String16;
-		GVL_PRG.D[7].Description[5] := String17;
-		GVL_PRG.D[7].Description[6] := String18;
-		GVL_PRG.D[7].Description[7] := String19;
-		GVL_PRG.D[7].Description[8] := String20;
-		GVL_PRG.D[7].Description[9] := String21;
-		GVL_PRG.D[7].Description[10] := String22;
-		GVL_PRG.D[7].Description[11] := String23;
-		GVL_PRG.D[7].Description[12] := String24;
-		GVL_PRG.D[7].Description[13] := String25;
-		GVL_PRG.D[7].Description[14] := String26;
-		GVL_PRG.D[7].Description[15] := String27;
-		GVL_PRG.D[7].Description[16] := String28;
-		GVL_PRG.D[7].Description[17] := String29;
-		GVL_PRG.D[7].Description[18] := String31;
-		GVL_PRG.D[7].Description[19] := String32;
-
-    ELSIF (GVL_PRG.SetupDisp[8] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[8].SKUID       := Transform_String();
-        GVL_PRG.D[8].Height      := String10;
-        GVL_PRG.D[8].Weight      := String11;
-        GVL_PRG.D[8].Level       := %QW3;
-		GVL_PRG.D[8].LevelDefault := %QW3;
-        GVL_PRG.D[8].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[8].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[8].Set         := TRUE;
-		GVL_PRG.D[8].Description[0] := String12;
-		GVL_PRG.D[8].Description[1] := String13;
-		GVL_PRG.D[8].Description[2] := String14;
-		GVL_PRG.D[8].Description[3] := String15;
-		GVL_PRG.D[8].Description[4] := String16;
-		GVL_PRG.D[8].Description[5] := String17;
-		GVL_PRG.D[8].Description[6] := String18;
-		GVL_PRG.D[8].Description[7] := String19;
-		GVL_PRG.D[8].Description[8] := String20;
-		GVL_PRG.D[8].Description[9] := String21;
-		GVL_PRG.D[8].Description[10] := String22;
-		GVL_PRG.D[8].Description[11] := String23;
-		GVL_PRG.D[8].Description[12] := String24;
-		GVL_PRG.D[8].Description[13] := String25;
-		GVL_PRG.D[8].Description[14] := String26;
-		GVL_PRG.D[8].Description[15] := String27;
-		GVL_PRG.D[8].Description[16] := String28;
-		GVL_PRG.D[8].Description[17] := String29;
-		GVL_PRG.D[8].Description[18] := String31;
-		GVL_PRG.D[8].Description[19] := String32;
-
-    ELSIF (GVL_PRG.SetupDisp[9] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[9].SKUID       := Transform_String();
-        GVL_PRG.D[9].Height      := String10;
-        GVL_PRG.D[9].Weight      := String11;
-        GVL_PRG.D[9].Level       := %QW3;
-		GVL_PRG.D[9].LevelDefault := %QW3;
-        GVL_PRG.D[9].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[9].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[9].Set         := TRUE;
-		GVL_PRG.D[9].Description[0] := String12;
-		GVL_PRG.D[9].Description[1] := String13;
-		GVL_PRG.D[9].Description[2] := String14;
-		GVL_PRG.D[9].Description[3] := String15;
-		GVL_PRG.D[9].Description[4] := String16;
-		GVL_PRG.D[9].Description[5] := String17;
-		GVL_PRG.D[9].Description[6] := String18;
-		GVL_PRG.D[9].Description[7] := String19;
-		GVL_PRG.D[9].Description[8] := String20;
-		GVL_PRG.D[9].Description[9] := String21;
-		GVL_PRG.D[9].Description[10] := String22;
-		GVL_PRG.D[9].Description[11] := String23;
-		GVL_PRG.D[9].Description[12] := String24;
-		GVL_PRG.D[9].Description[13] := String25;
-		GVL_PRG.D[9].Description[14] := String26;
-		GVL_PRG.D[9].Description[15] := String27;
-		GVL_PRG.D[9].Description[16] := String28;
-		GVL_PRG.D[9].Description[17] := String29;
-		GVL_PRG.D[9].Description[18] := String31;
-		GVL_PRG.D[9].Description[19] := String32;
- 
-    ELSIF (GVL_PRG.SetupDisp[10] = TRUE AND GVL_PRG.SetupConfirmAll = TRUE) THEN
-        GVL_PRG.D[10].SKUID       := Transform_String();
-        GVL_PRG.D[10].Height      := String10;
-        GVL_PRG.D[10].Weight      := String11;
-        GVL_PRG.D[10].Level       := %QW3;
-		GVL_PRG.D[10].LevelDefault := %QW3;
-        GVL_PRG.D[10].SKUID_Array := GVL_PRG.arSKU_Registers;
-        GVL_PRG.D[10].Active      := GVL_PRG.SetupActivate;
-        GVL_PRG.D[10].Set         := TRUE;
-		GVL_PRG.D[10].Description[0] := String12;
-		GVL_PRG.D[10].Description[1] := String13;
-		GVL_PRG.D[10].Description[2] := String14;
-		GVL_PRG.D[10].Description[3] := String15;
-		GVL_PRG.D[10].Description[4] := String16;
-		GVL_PRG.D[10].Description[5] := String17;
-		GVL_PRG.D[10].Description[6] := String18;
-		GVL_PRG.D[10].Description[7] := String19;
-		GVL_PRG.D[10].Description[8] := String20;
-		GVL_PRG.D[10].Description[9] := String21;
-		GVL_PRG.D[10].Description[10] := String22;
-		GVL_PRG.D[10].Description[11] := String23;
-		GVL_PRG.D[10].Description[12] := String24;
-		GVL_PRG.D[10].Description[13] := String25;
-		GVL_PRG.D[10].Description[14] := String26;
-		GVL_PRG.D[10].Description[15] := String27;
-		GVL_PRG.D[10].Description[16] := String28;
-		GVL_PRG.D[10].Description[17] := String29;
-		GVL_PRG.D[10].Description[18] := String31;
-		GVL_PRG.D[10].Description[19] := String32;
+    IF sel > 0 AND GVL_PRG.SetupConfirmAll = TRUE THEN
+        GVL_PRG.D[sel].SKUID        := Transform_String();
+        GVL_PRG.D[sel].Height       := String10;
+        GVL_PRG.D[sel].Weight       := String11;
+        GVL_PRG.D[sel].Level        := %QW3;
+        GVL_PRG.D[sel].LevelDefault := %QW3;
+        GVL_PRG.D[sel].SKUID_Array  := GVL_PRG.arSKU_Registers;
+        GVL_PRG.D[sel].Active       := GVL_PRG.SetupActivate;
+        GVL_PRG.D[sel].Set          := TRUE;
+        GVL_PRG.D[sel].Description[0] := String12;
+        GVL_PRG.D[sel].Description[1] := String13;
+        GVL_PRG.D[sel].Description[2] := String14;
+        GVL_PRG.D[sel].Description[3] := String15;
+        GVL_PRG.D[sel].Description[4] := String16;
+        GVL_PRG.D[sel].Description[5] := String17;
+        GVL_PRG.D[sel].Description[6] := String18;
+        GVL_PRG.D[sel].Description[7] := String19;
+        GVL_PRG.D[sel].Description[8] := String20;
+        GVL_PRG.D[sel].Description[9] := String21;
+        GVL_PRG.D[sel].Description[10] := String22;
+        GVL_PRG.D[sel].Description[11] := String23;
+        GVL_PRG.D[sel].Description[12] := String24;
+        GVL_PRG.D[sel].Description[13] := String25;
+        GVL_PRG.D[sel].Description[14] := String26;
+        GVL_PRG.D[sel].Description[15] := String27;
+        GVL_PRG.D[sel].Description[16] := String28;
+        GVL_PRG.D[sel].Description[17] := String29;
+        GVL_PRG.D[sel].Description[18] := String30;
+        GVL_PRG.D[sel].Description[19] := String31;
     END_IF
  
 END_IF
@@ -336,44 +77,25 @@ END_IF
 // --- Alarm4: configuración inválida en algún dispensador activo y configurado ---
 // NOTA: TRIM(SKUID) = '' reemplaza a (SKUID='' AND LEN(SKUID)=0), que era redundante,
 // y además detecta SKUs compuestos solo de espacios.
-IF    (GVL_PRG.D[1].Set  = TRUE AND GVL_PRG.D[1].Active  = TRUE) AND (GVL_PRG.D[1].Height  <= 0 OR GVL_PRG.D[1].Weight  <= 0 OR GVL_PRG.D[1].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[1].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[2].Set  = TRUE AND GVL_PRG.D[2].Active  = TRUE) AND (GVL_PRG.D[2].Height  <= 0 OR GVL_PRG.D[2].Weight  <= 0 OR GVL_PRG.D[2].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[2].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[3].Set  = TRUE AND GVL_PRG.D[3].Active  = TRUE) AND (GVL_PRG.D[3].Height  <= 0 OR GVL_PRG.D[3].Weight  <= 0 OR GVL_PRG.D[3].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[3].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[4].Set  = TRUE AND GVL_PRG.D[4].Active  = TRUE) AND (GVL_PRG.D[4].Height  <= 0 OR GVL_PRG.D[4].Weight  <= 0 OR GVL_PRG.D[4].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[4].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[5].Set  = TRUE AND GVL_PRG.D[5].Active  = TRUE) AND (GVL_PRG.D[5].Height  <= 0 OR GVL_PRG.D[5].Weight  <= 0 OR GVL_PRG.D[5].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[5].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[6].Set  = TRUE AND GVL_PRG.D[6].Active  = TRUE) AND (GVL_PRG.D[6].Height  <= 0 OR GVL_PRG.D[6].Weight  <= 0 OR GVL_PRG.D[6].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[6].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[7].Set  = TRUE AND GVL_PRG.D[7].Active  = TRUE) AND (GVL_PRG.D[7].Height  <= 0 OR GVL_PRG.D[7].Weight  <= 0 OR GVL_PRG.D[7].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[7].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[8].Set  = TRUE AND GVL_PRG.D[8].Active  = TRUE) AND (GVL_PRG.D[8].Height  <= 0 OR GVL_PRG.D[8].Weight  <= 0 OR GVL_PRG.D[8].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[8].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[9].Set  = TRUE AND GVL_PRG.D[9].Active  = TRUE) AND (GVL_PRG.D[9].Height  <= 0 OR GVL_PRG.D[9].Weight  <= 0 OR GVL_PRG.D[9].LevelDefault  <= 20 OR TRIM(GVL_PRG.D[9].SKUID)  = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSIF (GVL_PRG.D[10].Set = TRUE AND GVL_PRG.D[10].Active = TRUE) AND (GVL_PRG.D[10].Height <= 0 OR GVL_PRG.D[10].Weight <= 0 OR GVL_PRG.D[10].LevelDefault <= 20 OR TRIM(GVL_PRG.D[10].SKUID) = '') THEN
-    GVL_PRG.Alarm4 := TRUE;
-ELSE
-    GVL_PRG.Alarm4 := FALSE;
-END_IF
+alarm4Aux := FALSE;
+FOR k := 1 TO 10 DO
+    IF GVL_PRG.D[k].Set AND GVL_PRG.D[k].Active AND
+       (GVL_PRG.D[k].Height <= 0 OR GVL_PRG.D[k].Weight <= 0 OR
+        GVL_PRG.D[k].LevelDefault <= 20 OR TRIM(GVL_PRG.D[k].SKUID) = '') THEN
+        alarm4Aux := TRUE;
+    END_IF;
+END_FOR;
+GVL_PRG.Alarm4 := alarm4Aux; // se escribe una sola vez (otras tasks leen Alarm4)
  
  
 // --- Conteo de dispensadores activos (FIX: resetear antes de contar) ---
 count := 0;
  
-IF GVL_PRG.D[1].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[2].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[3].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[4].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[5].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[6].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[7].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[8].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[9].Active  = TRUE THEN count := count + 1; END_IF;
-IF GVL_PRG.D[10].Active = TRUE THEN count := count + 1; END_IF;
+FOR k := 1 TO 10 DO
+    IF GVL_PRG.D[k].Active THEN
+        count := count + 1;
+    END_IF;
+END_FOR;
  
 GVL_PRG.NumDispActive := count;
 GVL_PRG.NumDispNonAct := 10 - count;

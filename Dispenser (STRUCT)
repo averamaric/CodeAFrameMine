@@ -27,6 +27,7 @@ STRUCT
 	QueueCount : INT; //positions occupied
 	
 	QtyOriginal : ARRAY[1..3] OF INT;
+	ShiftCount  : UDINT; // se incrementa en cada ShiftQueue: el FB del motor detecta cambio de orden
 	
 	SKUID_Array : ARRAY[0..9] OF WORD;
 	Description : ARRAY[0..19] OF WORD;

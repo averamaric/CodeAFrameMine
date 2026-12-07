@@ -11,11 +11,6 @@ VAR
     // Timers para OrderTimeout (uno por slot de orden)
     TimerOrderTimeout : ARRAY[1..3] OF TON;
  
-    // Timers para SensorFault (uno por sección)
-    // NOTA: reciben SensorIn/SensorOut y StopRequest de cada sección.
-    // En PLC_PRG, después de llamar a las secciones, copiar:
-    //   GVL_PRG.StopRequestArr[1] := StopReq[1]; etc.
-    TimerSensorFault  : ARRAY[1..5] OF TON;
  
     // Flag interno para detectar flanco de Alarm9/10 (evitar ejecutar la
     // acción de limpieza más de una vez por evento)
@@ -171,30 +166,6 @@ END_IF;
  
  
 (* ============================================================================
-   10. ALARM_SENSORFAULT — Sensor pegado (ambos sensores TRUE demasiado tiempo
-       sin que el conveyor esté detenido intencionalmente por StopRequest)
-       Clasificada como WARNING: el sistema puede seguir, pero hay que revisar.
-   ============================================================================ *)
- 
-FOR i := 1 TO GVL_PRG.TotalSections DO
-    TimerSensorFault[i](
-        IN  := GVL_PRG.SensorIn[i] AND GVL_PRG.SensorOut[i]
-               AND NOT GVL_PRG.StopRequestArr[i]
-               AND GVL_PRG.SystemOK,
-        PT  := T#10S // calibrar según longitud de sección y velocidad del conveyor
-    );
-    IF TimerSensorFault[i].Q THEN
-        GVL_PRG.Alarm_SensorFault[i] := TRUE;
-    END_IF;
-    // Auto-reset si los sensores vuelven a estado normal
-    IF NOT (GVL_PRG.SensorIn[i] AND GVL_PRG.SensorOut[i]) THEN
-        GVL_PRG.Alarm_SensorFault[i] := FALSE;
-        TimerSensorFault[i](IN := FALSE, PT := T#10S);
-    END_IF;
-END_FOR;
- 
- 
-(* ============================================================================
    11. ALARM1 — Sistema en alarma (OR de todas las alarmas de acción)
        Se calcula al final para incluir todos los flags actualizados en este scan.
    ============================================================================ *)
@@ -223,6 +194,14 @@ GVL_PRG.Alarm1 :=
    12. WARNINGS — evaluación consolidada
    ============================================================================ *)
  
+// Warning4: resumen de las alarmas del modo Manual (no afectan a automático).
+GVL_PRG.Warning4 := FALSE;
+FOR j := 1 TO 10 DO
+    IF GVL_PRG.AlarmM_Stuck[j] OR GVL_PRG.AlarmM_CountMismatch[j] THEN
+        GVL_PRG.Warning4 := TRUE;
+    END_IF;
+END_FOR;
+
 // Warning3 (NoBox) ya la setea FB_SectionControl vía Sect[1].NoBoxWarning
 // conectado en PLC_PRG. Aquí solo se lee para el semáforo.
  
@@ -251,9 +230,6 @@ AnyActionAlarm :=
 AnyWarning :=
     GVL_PRG.Warning1 OR GVL_PRG.Warning2 OR GVL_PRG.Warning3 OR GVL_PRG.Warning4 OR
     GVL_PRG.Alarm_OrderTimeout OR
-    GVL_PRG.Alarm_SensorFault[1] OR GVL_PRG.Alarm_SensorFault[2] OR
-    GVL_PRG.Alarm_SensorFault[3] OR GVL_PRG.Alarm_SensorFault[4] OR
-    GVL_PRG.Alarm_SensorFault[5] OR
     GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
     GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
     GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR

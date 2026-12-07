@@ -60,8 +60,14 @@ IF NewOrderTrig.Q THEN
     GVL_PRG.Orders[slot].Completed          := FALSE;
     GVL_PRG.Orders[slot].SectionsFinishedCount := 0;
     GVL_PRG.Orders[slot].PendingDecision    := FALSE;
+    // Limpieza de datos de la orden anterior que ocupó este slot
+    GVL_PRG.Orders[slot].BoxEntered          := FALSE;
+    GVL_PRG.Orders[slot].CompletedWithError  := FALSE;
+    GVL_PRG.Orders[slot].CompletedWithErrorO := FALSE;
     FOR j := 1 TO 10 DO
         GVL_PRG.Orders[slot].InsufficientStock[j] := FALSE;
+        GVL_PRG.Orders[slot].FailedDispensers[j]  := FALSE;
+        GVL_PRG.Orders[slot].FailedDispensersO[j] := FALSE;
     END_FOR;
  
     AnyInsufficient := FALSE;

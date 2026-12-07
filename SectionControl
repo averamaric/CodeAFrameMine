@@ -55,7 +55,6 @@ CASE State OF
 0: // ESPERA_CAJA
     AllowDispense := FALSE;
     StopRequest   := FALSE;
-    //latchbox      := FALSE;
     latchEnd      := FALSE;
     ShiftDone     := FALSE;
 
@@ -97,7 +96,6 @@ CASE State OF
             State := 2;
         ELSE
             StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
-            //tTimeout    := INT_TO_TIME(MAX(D1.QtyQueue[1], D2.QtyQueue[1]) * 1500 + 1000);
             
 			d1n := 2 * SectionNumber - 1;
 			d2n := d1n + 1;
@@ -114,35 +112,6 @@ CASE State OF
         END_IF;
     END_IF;
 	
-  (* // Detección de caja — separada del reset de warning para evitar el bug
-    IF TrigIn.Q OR TrigFromSect1.Q THEN
-        // Reset warning si llegó caja
-        IF SectionNumber = 1 AND TrigIn.Q THEN
-            NoBoxWarning     := FALSE;
-            GVL_PRG.Warning3 := FALSE;
-            TimerNoBox(IN := FALSE, PT := T#1M);
-        END_IF;
-
-        slot := D1.OrderIndexQueue[1];
-
-         IF SectionNumber = 1 AND TrigIn.Q AND slot > 0 THEN
-            GVL_PRG.Orders[slot].BoxEntered := TRUE;
-        END_IF;
-
-        IF slot = 0 THEN
-            State := 2;
-        ELSIF GVL_PRG.Orders[slot].PendingDecision THEN
-            StopRequest := TRUE;
-            State       := 3;
-        ELSIF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
-            State := 2;
-        ELSE
-            latchbox    := TRUE;
-            StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
-            State       := 4;
-        END_IF;
-    END_IF;
-*)
 	
 4: // POSICIONANDO -- SE PUEDE QUITAR
     TimerStart(
@@ -215,7 +184,6 @@ CASE State OF
             ELSE
                 latchbox    := TRUE;
                 State       := 1;
-				//tTimeout    := INT_TO_TIME(MAX(D1.QtyQueue[1], D2.QtyQueue[1]) * 1500 + 1000);
 				
 				d1n := 2 * SectionNumber - 1;
 				d2n := d1n + 1;

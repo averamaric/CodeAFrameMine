@@ -14,6 +14,9 @@ IF OrderSlot > 0 THEN
 		GVL_PRG.History[GVL_PRG.HistoryHead].DiferentProductQty := GVL_PRG.Orders[OrderSlot].DiferentProductQty;
 		GVL_PRG.History[GVL_PRG.HistoryHead].SKUIDs             := GVL_PRG.Orders[OrderSlot].SKUIDs;
 		GVL_PRG.History[GVL_PRG.HistoryHead].CompletedOK        := TRUE;
+		// Errores de la orden -> historial (para el HMI); el slot se limpia en OrderManager
+		GVL_PRG.History[GVL_PRG.HistoryHead].CompletedWithError := GVL_PRG.Orders[OrderSlot].CompletedWithError;
+		GVL_PRG.History[GVL_PRG.HistoryHead].FailedDispensers   := GVL_PRG.Orders[OrderSlot].FailedDispensers;
 		// History[HistoryHead].Timestamp       := ... (si tenés RTC)
 		GVL_PRG.HistoryHead := GVL_PRG.HistoryHead MOD 20 + 1;
 		IF GVL_PRG.HistoryCount < 20 THEN GVL_PRG.HistoryCount := GVL_PRG.HistoryCount + 1; END_IF;

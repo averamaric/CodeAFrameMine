@@ -194,6 +194,12 @@ VAR_GLOBAL
 	WarningLevelLow : ARRAY[1..10] OF BOOL;
 	
 	AnyStopRequest : BOOL;
+
+	// Alarmas del modo Manual (separadas de las de automático para no pisarlas)
+	AlarmM_Stuck         : ARRAY[1..10] OF BOOL; // motor ON > ManualMaxRevTime sin trigger de inHome
+	AlarmM_CountMismatch : ARRAY[1..10] OF BOOL; // vuelta en manual: CountHome <> CountDispensed
+	ManualMaxRevTime     : ARRAY[1..2] OF TIME := [T#1S200MS, T#1S200MS]; // por tipo de motor (1 / 2)
+	ManualCheckTime      : TIME := T#1S100MS; // espera tras parar antes de comparar (400 inercia + 700 verificación, igual que auto)
     Alarm_DispenseTimeout : ARRAY[1..5] OF BOOL;
 	
 	// Warnings
@@ -201,7 +207,7 @@ VAR_GLOBAL
 	Warning1 : BOOL; //HalfOrder being performed
 	Warning2 : BOOL; // Not all needed dispensers are active
 	Warning3 : BOOL; //NoBOXWarning
-	Warning4 : BOOL; //No sensor dispensed after motor active manual
+	Warning4 : BOOL; //Manual: alguna alarma manual activa (AlarmM_Stuck / AlarmM_CountMismatch)
 	Warning5 : BOOL;
 	Warning6 : BOOL;
 	Warning7 : BOOL;
@@ -213,15 +219,11 @@ VAR_GLOBAL
 	PopUpMissingSetUp     : BOOL;
 	Alarm_OrderTimeout    : BOOL;
 	Alarm_QueueDesync     : BOOL;
-	Alarm_SensorFault     : ARRAY[1..5] OF BOOL;
 	OrderTimeoutThreshold : TIME := T#5M;
 	Alarm11_AckRequest    : BOOL;   // el popup de Alarm11 pide al operario que acepte
 	Light_Red             : BOOL;
 	Light_Yellow          : BOOL;
 	Light_Green           : BOOL;
-	SensorIn              : ARRAY[1..5] OF BOOL; // si no los tenés ya como array
-	SensorOut             : ARRAY[1..5] OF BOOL;
-	StopRequestArr        : ARRAY[1..5] OF BOOL; // copia de StopRequest de cada sección
 	AckAlarm11            : BOOL;
 	
 	AckAlarm3Setup : BOOL; //botón del popup de las alarmas 5-7

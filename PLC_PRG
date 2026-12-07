@@ -29,6 +29,7 @@ VAR
     ExtControl      : BOOL; // Manual o rearme: control externo de los motores
 	
 	ManualCtrl : ManualControl;
+	TrigManualEntry : R_TRIG; // flanco de entrada a Manual -> reset de ManualCtrl
 	
 	AllQueueEmpty : BOOL;
 	AnyQueueInPos2 : BOOL;
@@ -202,10 +203,6 @@ ExtControl       := GVL_PRG.Manual OR RearmInProgress;
 // NOTA: Alarm4/Alarm5 aquí son opcionales -- decidí si bloquean el arranque
 // o si los maneja tu FB de alarmas/seguridad (punto 13 de la revisión anterior).
 
-IF GVL_PRG.ConveyorESTOP THEN // verificar true o false
-    GVL_PRG.Stop := TRUE; 
-END_IF
-
 IF GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2 THEN
     GVL_PRG.Stop := TRUE;
 END_IF;
@@ -224,26 +221,6 @@ SystemOKMan := GVL_PRG.Rearm AND GVL_PRG.Start
 OrderManager();
 PopUpDecisionManager();
 
-(*
-// En PLC_PRG, antes de las llamadas a Sect[]:
-AllQueueEmpty := TRUE;
-AnyQueueInPos2 := FALSE;
-
-FOR j := 1 TO 10 DO
-    IF GVL_PRG.D[j].QtyQueue[1] > 0 THEN
-        AllQueueEmpty := FALSE;
-    END_IF;
-    IF GVL_PRG.D[j].QtyQueue[2] > 0 THEN
-        AnyQueueInPos2 := TRUE;
-    END_IF;
-END_FOR;
-
-IF AllQueueEmpty AND AnyQueueInPos2 THEN
-    FOR j := 1 TO 10 DO
-        ShiftQueue(GVL_PRG.D[j]);
-    END_FOR;
-END_IF;
-*)
 GVL_PRG.ConveyorAvailable := GVL_PRG.conveyor AND NOT (GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2); 
 
 FOR j := 1 TO 10 DO
@@ -256,8 +233,9 @@ FOR j := 1 TO 10 DO
     END_IF;
 END_FOR;
 
+TrigManualEntry(CLK := GVL_PRG.Manual);
 IF GVL_PRG.Manual THEN
-    ManualCtrl(SystemOk := SystemOKMan);
+    ManualCtrl(SystemOk := SystemOKMan, Reset := TrigManualEntry.Q);
 END_IF;
 
 // --- Reloj del conveyor: solo avanza con el conveyor en marcha ---
