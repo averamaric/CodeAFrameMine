@@ -1,0 +1,138 @@
+PROGRAM APIClient
+VAR
+	HttpGet         : FbHTTP_Get;
+    xTriggerHttp    : BOOL;
+    State           : INT := 0;
+    RetryTimer      : TON;
+ 
+    RxBuffer        : ARRAY[0..4095] OF BYTE;
+ 
+    JsonKey         : FbGetSingleKeyValue;
+ 
+    i               : INT; // índice de producto actual (0..iQty-1)
+    iQty            : INT; // differentProductQty de la orden entrante
+END_VAR
+
+CASE State OF
+ 
+(* =========================================================
+   0: IDLE — espera intervalo y condiciones de sistema
+   ========================================================= *)
+0:
+    xTriggerHttp := FALSE;
+    RetryTimer(IN := TRUE, PT := GVL_PRG.API_RetryInterval);
+ 
+    IF RetryTimer.Q
+       AND GVL_PRG.NumBoxesInSystem < GVL_PRG.MAX_BOXES
+       AND NOT GVL_PRG.IncomingOrderReady
+       AND GVL_PRG.SystemOK THEN
+        RetryTimer(IN := FALSE, PT := GVL_PRG.API_RetryInterval);
+        xTriggerHttp := TRUE;
+        State        := 1;
+    END_IF;
+ 
+ 
+(* =========================================================
+   1: HTTP EN CURSO
+   ========================================================= *)
+1:
+    HttpGet(
+        sURI            := GVL_PRG.API_URL,
+        sUser           := '',
+        sPassword       := '',
+        sHeader         := '',
+        eAuthentication := eAuthentication.none,
+        pRxBuffer       := ADR(RxBuffer),
+        udiRxBufferSize := SIZEOF(RxBuffer),
+        tTimeout        := T#10S,
+        xTrigger        := xTriggerHttp
+    );
+ 
+    IF NOT xTriggerHttp THEN
+        GVL_PRG.Debug_RxBytes := HttpGet.udiRxNBytes;
+ 
+        IF HttpGet.xError THEN
+		GVL_PRG.Alarm_APIError := TRUE;
+		State := 0;
+		ELSIF HttpGet.udiRxNBytes = 0 THEN
+			GVL_PRG.Alarm_APIError := FALSE;
+			State := 0;
+		ELSE
+			GVL_PRG.Alarm_APIError := FALSE;
+			State := 2;
+		END_IF;
+    END_IF;
+ 
+ 
+(* =========================================================
+   2: PARSEO — leer ID
+   ========================================================= *)
+2:
+    JsonKey(
+        sKey       := 'id',
+        paJsonData := ADR(RxBuffer),
+        udiSizeData:= HttpGet.udiRxNBytes
+    );
+    GVL_PRG.IncomingOrder.ID := JsonKey.sValue;
+    State := 3;
+ 
+ 
+(* =========================================================
+   3: PARSEO — leer differentProductQty
+   ========================================================= *)
+3:
+    JsonKey(
+        sKey       := 'differentProductQty',
+        paJsonData := ADR(RxBuffer),
+        udiSizeData:= HttpGet.udiRxNBytes
+    );
+    iQty := STRING_TO_INT(JsonKey.sValue);
+ 
+    // Protección: truncar a 10 productos máximo (límite del struct Order)
+    IF iQty > 10 THEN
+        GVL_PRG.Alarm_APIError := TRUE; // orden con más productos de los soportados
+        iQty := 10;
+    END_IF;
+ 
+    GVL_PRG.IncomingOrder.DiferentProductQty := iQty;
+    i     := 0;
+    State := 4;
+ 
+ 
+(* =========================================================
+   4: PARSEO — leer skuN (un producto por scan)
+   ========================================================= *)
+4:
+    IF i < iQty THEN
+        JsonKey(
+            sKey       := CONCAT('sku', INT_TO_STRING(i)),
+            paJsonData := ADR(RxBuffer),
+            udiSizeData:= HttpGet.udiRxNBytes
+        );
+        GVL_PRG.IncomingOrder.SKUIDs[i*2] := JsonKey.sValue;
+        State := 5;
+    ELSE
+        // Todos los productos leídos: publicar la orden
+        GVL_PRG.IncomingOrder.Active := TRUE;
+        GVL_PRG.IncomingOrderReady   := TRUE;
+        GVL_PRG.Alarm_APIError       := FALSE;
+        i     := 0;
+        State := 0;
+    END_IF;
+ 
+ 
+(* =========================================================
+   5: PARSEO — leer qtyN del mismo producto (scan separado)
+   ========================================================= *)
+5:
+    JsonKey(
+        sKey       := CONCAT('qty', INT_TO_STRING(i)),
+        paJsonData := ADR(RxBuffer),
+        udiSizeData:= HttpGet.udiRxNBytes
+    );
+    GVL_PRG.IncomingOrder.SKUIDs[i*2+1] := JsonKey.sValue;
+ 
+    i := i + 1;
+    State := 4; // volver a 4: lee el siguiente sku, o cierra si ya no hay más
+ 
+END_CASE
