@@ -1,0 +1,37 @@
+FUNCTION Transform_String : STRING
+VAR_INPUT
+END_VAR
+VAR
+	
+END_VAR
+
+GVL_PRG.arSKU_Registers[0] := String0;
+GVL_PRG.arSKU_Registers[1] := String1;
+GVL_PRG.arSKU_Registers[2] := String2;
+GVL_PRG.arSKU_Registers[3] := String3;
+GVL_PRG.arSKU_Registers[4] := String4;
+GVL_PRG.arSKU_Registers[5] := String5;
+GVL_PRG.arSKU_Registers[6] := String6;
+GVL_PRG.arSKU_Registers[7] := String7;
+GVL_PRG.arSKU_Registers[8] := String8;
+GVL_PRG.arSKU_Registers[9] := String9;
+
+GVL_PRG.i := 0;
+GVL_PRG.j := 0;
+
+FOR GVL_PRG.i := 0 TO 9 DO
+    GVL_PRG.BufferBytes[GVL_PRG.i*2] := WORD_TO_BYTE(GVL_PRG.arSKU_Registers[GVL_PRG.i] AND 16#00FF);      // Byte bajo
+    GVL_PRG.BufferBytes[GVL_PRG.i*2 + 1] := WORD_TO_BYTE(SHR(GVL_PRG.arSKU_Registers[GVL_PRG.i], 8));      // Byte alto
+END_FOR
+
+// Construir la cadena usando la función manual
+GVL_PRG.CadenaFinal := '';
+FOR GVL_PRG.j := 0 TO 19 DO
+    IF GVL_PRG.BufferBytes[GVL_PRG.j] <> 0 THEN
+        GVL_PRG.charActual := ByteToChar_Manual(GVL_PRG.BufferBytes[GVL_PRG.j]);
+        GVL_PRG.CadenaFinal := CONCAT(GVL_PRG.CadenaFinal, GVL_PRG.charActual);
+		Transform_String := GVL_PRG.CadenaFinal;
+    ELSE
+        EXIT;  // Salir al encontrar un carácter nulo
+    END_IF;
+END_FOR
