@@ -1,0 +1,126 @@
+PROGRAM OrderManager
+VAR
+	NewOrderTrig    : R_TRIG;
+    slot            : INT;
+    j, pos, qty     : INT;
+    AnyInsufficient : BOOL;
+    pedido          : BOOL; // SKU pedido por esta orden a este dispensador
+	idx : INT;
+END_VAR
+
+NewOrderTrig(CLK := GVL_PRG.IncomingOrderReady);
+ 
+IF NewOrderTrig.Q THEN
+ 
+    // 1. Verification void
+    IF GVL_PRG.IncomingOrder.DiferentProductQty = 0 THEN
+        GVL_PRG.Alarm6 := TRUE;
+        GVL_PRG.IncomingOrderReady := FALSE;
+        RETURN;
+    END_IF;
+    GVL_PRG.Alarm6 := FALSE;
+ 	
+	FOR j := 1 TO GVL_PRG.MAX_BOXES DO
+		IF GVL_PRG.Orders[j].Active AND
+		   GVL_PRG.Orders[j].ID = GVL_PRG.IncomingOrder.ID THEN
+			GVL_PRG.IncomingOrderReady := FALSE;
+			RETURN;
+		END_IF;
+	END_FOR;
+	
+	FOR j := 1 TO 5 DO
+		idx := GVL_PRG.HistoryHead - j;
+		IF idx < 1 THEN idx := idx + 20; END_IF;
+		IF GVL_PRG.History[idx].ID = GVL_PRG.IncomingOrder.ID THEN
+			GVL_PRG.IncomingOrderReady := FALSE;
+			RETURN;
+		END_IF;
+	END_FOR;
+	
+    // Search free space order[]
+    slot := 0;
+    FOR j := 1 TO GVL_PRG.MAX_BOXES DO
+        IF NOT GVL_PRG.Orders[j].Active THEN
+            slot := j;
+            EXIT;
+        END_IF;
+    END_FOR;
+ 
+    IF slot = 0 THEN
+        GVL_PRG.Alarm_QueueFull := TRUE; // sin espacio
+        RETURN; // OJO: no consumimos IncomingOrderReady, se reintenta el próximo ciclo
+    END_IF;
+    GVL_PRG.Alarm_QueueFull := FALSE;
+ 
+    // 3. Poblar el slot
+    GVL_PRG.Orders[slot].ID                 := GVL_PRG.IncomingOrder.ID;
+    GVL_PRG.Orders[slot].SKUIDs             := GVL_PRG.IncomingOrder.SKUIDs;
+    GVL_PRG.Orders[slot].DiferentProductQty := GVL_PRG.IncomingOrder.DiferentProductQty;
+    GVL_PRG.Orders[slot].Active             := TRUE;
+    GVL_PRG.Orders[slot].Completed          := FALSE;
+    GVL_PRG.Orders[slot].SectionsFinishedCount := 0;
+    GVL_PRG.Orders[slot].PendingDecision    := FALSE;
+    FOR j := 1 TO 10 DO
+        GVL_PRG.Orders[slot].InsufficientStock[j] := FALSE;
+    END_FOR;
+ 
+    AnyInsufficient := FALSE;
+ 
+    // 4. Para CADA uno de los 10 dispensadores, empujar una posición de cola
+    //    (regla clave: 0 si esta orden no usa ese dispensador, para mantener
+    //    sincronizadas las colas de ambos dispensadores de cada sección)
+    FOR j := 1 TO 10 DO
+ 
+        pedido := SearchQtySKU(GVL_PRG.Orders[slot], GVL_PRG.D[j].SKUID) > 0;
+ 
+        IF NOT GVL_PRG.D[j].Active THEN
+            qty := 0; // dispensador inactivo: esta orden no recibe nada de él
+            IF pedido THEN
+                GVL_PRG.Alarm8[j] := TRUE;
+            END_IF;
+        ELSE
+            qty := SearchQtySKU(GVL_PRG.Orders[slot], GVL_PRG.D[j].SKUID);
+            IF pedido THEN
+                GVL_PRG.Alarm8[j] := FALSE;
+            END_IF;
+        END_IF;
+ 
+        GVL_PRG.D[j].QueueCount := GVL_PRG.D[j].QueueCount + 1;
+        pos := GVL_PRG.D[j].QueueCount;
+ 
+        IF pos > 3 THEN
+            // Protección defensiva: no debería ocurrir si NumBoxesInSystem <= 3
+            pos := 3;
+            GVL_PRG.D[j].QueueCount := 3;
+        END_IF;
+ 
+        GVL_PRG.D[j].QtyQueue[pos]        := qty;
+        GVL_PRG.D[j].OrderIndexQueue[pos] := slot;
+		GVL_PRG.D[j].QtyOriginal[pos] := qty;
+ 
+        // Verificación de stock: contra TODO lo pendiente en la cola, no solo qty
+        IF qty > 0 AND SumQueue(GVL_PRG.D[j]) > GVL_PRG.D[j].Level THEN
+            GVL_PRG.Orders[slot].InsufficientStock[j] := TRUE;
+            GVL_PRG.Alarm7[j-1] := TRUE;
+            AnyInsufficient := TRUE;
+		//Añadidoooo
+		ELSIF qty > 0 AND SumQueue(GVL_PRG.D[j]) <= GVL_PRG.D[j].Level THEN
+			GVL_PRG.Orders[slot].InsufficientStock[j] := FALSE;
+            GVL_PRG.Alarm7[j-1] := FALSE;
+        END_IF;
+ 
+    END_FOR;
+ 
+    // 5. Si hay stock insuficiente, marcar la orden como pendiente de decisión
+    IF AnyInsufficient THEN
+        GVL_PRG.Orders[slot].PendingDecision := TRUE;
+        IF GVL_PRG.OrderAwaitingDecision = 0 THEN
+            GVL_PRG.OrderAwaitingDecision := slot;
+        END_IF
+ 	END_IF
+    
+	GVL_PRG.NumBoxesInSystem := GVL_PRG.NumBoxesInSystem + 1;
+    GVL_PRG.IncomingOrderReady := FALSE; // consumir el pulso
+	
+ 
+END_IF
