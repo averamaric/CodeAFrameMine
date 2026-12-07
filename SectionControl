@@ -1,0 +1,239 @@
+FUNCTION_BLOCK SectionControl
+VAR_IN_OUT
+    D1, D2 : Dispenser; 
+END_VAR
+VAR_INPUT
+	SensorIn      : BOOL;
+	TriggerFromSect1   : BOOL; //trigger detection box from section 1 to others
+    MaxNum        : INT;
+    SectionNumber : INT; // 1..5, trasability
+	SystemOk : BOOL;
+END_VAR
+VAR_OUTPUT
+	AllowDispense : BOOL;
+    StopRequest   : BOOL;
+	BoxDetected   : BOOL; 
+	NoBoxWarning  : BOOL;
+END_VAR
+VAR
+	State : INT := 0; // 0 ESPERA_CAJA, 1 DISPENSANDO, 2 ESPERA_SALIDA, 3 ESPERA_DECISION
+	TrigIn : R_TRIG;
+	TrigFromSect1      : R_TRIG;
+	
+	TimerStart    : TON;    // tiempo hasta empezar a dispensar (congelado sin conveyor)
+    TimerEnd      : TON;    // tiempo máximo de dispensación / tiempo de salida
+	
+	//seguimiento cajas
+	ReadCount  : DINT;    // cajas que esta sección ya ha atendido
+	ArrivalDue : BOOL;
+	
+	
+	
+    slot : INT;
+	tTimeout : TIME;
+	TimerNoBox : TON;
+	latchbox : BOOL;
+	latchEnd : BOOL;
+	ShiftDone     : BOOL;
+	
+	d1n, d2n : INT;
+	t1, t2   : TIME;
+END_VAR
+
+TrigIn(CLK := SensorIn);
+TrigFromSect1(CLK := TriggerFromSect1);
+
+// BoxDetected: pulso de un scan cuando llega la caja
+BoxDetected := TrigIn.Q OR TrigFromSect1.Q;
+
+IF ReadCount < GVL_PRG.BoxFlushAt THEN
+    ReadCount := GVL_PRG.BoxFlushAt;     // descartar cajas anteriores al vaciado
+END_IF;
+
+CASE State OF
+
+0: // ESPERA_CAJA
+    AllowDispense := FALSE;
+    StopRequest   := FALSE;
+    //latchbox      := FALSE;
+    latchEnd      := FALSE;
+    ShiftDone     := FALSE;
+
+    // Warning de caja: solo en sección 1
+    IF SectionNumber = 1 THEN
+        TimerNoBox(
+            IN := (D1.OrderIndexQueue[1] > 0) AND SystemOk AND GVL_PRG.conveyor,
+            PT := T#1M
+        );
+        IF TimerNoBox.Q THEN
+            NoBoxWarning     := TRUE;
+            GVL_PRG.Warning3 := TRUE;
+        END_IF;
+		IF TrigIn.Q THEN
+            NoBoxWarning     := FALSE;
+            GVL_PRG.Warning3 := FALSE;
+            TimerNoBox(IN := FALSE, PT := T#1M);
+        END_IF;
+    END_IF;
+
+	 ArrivalDue := (ReadCount < GVL_PRG.BoxWritten) AND
+                  (GVL_PRG.ConvTimeMs - GVL_PRG.BoxEntry[(ReadCount MOD 8) + 1]
+                     >= TIME_TO_DINT(GVL_PRG.DelayStartSect[SectionNumber]));
+
+	IF ArrivalDue THEN
+        ReadCount := ReadCount + 1;
+        slot := D1.OrderIndexQueue[1];
+
+        IF SectionNumber = 1 AND slot > 0 THEN
+            GVL_PRG.Orders[slot].BoxEntered := TRUE;
+        END_IF;
+		
+        IF slot = 0 THEN
+            State := 2;
+        ELSIF GVL_PRG.Orders[slot].PendingDecision THEN
+            StopRequest := TRUE;
+            State       := 3;
+        ELSIF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
+            State := 2;
+        ELSE
+            StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
+            //tTimeout    := INT_TO_TIME(MAX(D1.QtyQueue[1], D2.QtyQueue[1]) * 1500 + 1000);
+            
+			d1n := 2 * SectionNumber - 1;
+			d2n := d1n + 1;
+			t1 := GVL_PRG.DispStartOffset[d1n]
+				+ DINT_TO_TIME(TIME_TO_DINT(GVL_PRG.MaxRevTime[GVL_PRG.MotorType[d1n]]) * D1.QtyQueue[1])
+				+ T#1S;
+			t2 := GVL_PRG.DispStartOffset[d2n]
+				+ DINT_TO_TIME(TIME_TO_DINT(GVL_PRG.MaxRevTime[GVL_PRG.MotorType[d2n]]) * D2.QtyQueue[1])
+				+ T#1S;
+			tTimeout := MAX(t1, t2);
+
+			latchEnd    := TRUE;
+            State       := 1;       // la caja ya está delante: dispensar directamente
+        END_IF;
+    END_IF;
+	
+  (* // Detección de caja — separada del reset de warning para evitar el bug
+    IF TrigIn.Q OR TrigFromSect1.Q THEN
+        // Reset warning si llegó caja
+        IF SectionNumber = 1 AND TrigIn.Q THEN
+            NoBoxWarning     := FALSE;
+            GVL_PRG.Warning3 := FALSE;
+            TimerNoBox(IN := FALSE, PT := T#1M);
+        END_IF;
+
+        slot := D1.OrderIndexQueue[1];
+
+         IF SectionNumber = 1 AND TrigIn.Q AND slot > 0 THEN
+            GVL_PRG.Orders[slot].BoxEntered := TRUE;
+        END_IF;
+
+        IF slot = 0 THEN
+            State := 2;
+        ELSIF GVL_PRG.Orders[slot].PendingDecision THEN
+            StopRequest := TRUE;
+            State       := 3;
+        ELSIF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
+            State := 2;
+        ELSE
+            latchbox    := TRUE;
+            StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
+            State       := 4;
+        END_IF;
+    END_IF;
+*)
+	
+4: // POSICIONANDO -- SE PUEDE QUITAR
+    TimerStart(
+        IN := latchbox AND SystemOk AND GVL_PRG.conveyor,
+        PT := GVL_PRG.DelayStartSect[SectionNumber]
+    );
+    IF TimerStart.Q THEN
+
+        IF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
+            StopRequest   := FALSE;
+            AllowDispense := FALSE;
+            State         := 2;
+        ELSE
+            latchEnd := TRUE;
+            State    := 1;
+            latchbox := FALSE;
+            TimerStart(IN := FALSE, PT := GVL_PRG.DelayStartSect[SectionNumber]);
+        END_IF;
+    END_IF;
+
+1: // DISPENSANDO
+    AllowDispense := TRUE;
+
+    TimerEnd(
+        IN := latchEnd AND SystemOk, //AND Conveyor
+        PT := tTimeout
+    );
+
+    IF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
+        latchEnd      := FALSE;
+        TimerEnd(IN := FALSE, PT := tTimeout);
+        StopRequest   := FALSE;
+        AllowDispense := FALSE;
+        State         := 5;
+    ELSIF TimerEnd.Q THEN
+        GVL_PRG.Alarm_DispenseTimeout[SectionNumber] := TRUE;
+        AllowDispense := FALSE;
+        StopRequest   := FALSE;
+        latchEnd      := FALSE;
+        TimerEnd(IN := FALSE, PT := tTimeout);
+        State := 5;
+    END_IF;
+
+5: // MONITOREANDO_FIN — transición inmediata a espera de salida
+    AllowDispense := FALSE;
+    State         := 2;
+
+2: // ESPERA_SALIDA
+    AllowDispense := FALSE;
+    StopRequest   := FALSE;
+
+    // Flag de guarda: ejecutar ShiftQueue/MarkSectionFinished UNA SOLA VEZ
+    IF NOT ShiftDone THEN
+        MarkSectionFinished(D1.OrderIndexQueue[1]);
+        ShiftQueue(D1);
+        ShiftQueue(D2);
+        ShiftDone := TRUE;
+    END_IF;
+    State := 0;
+
+3: // ESPERA_DECISION
+    AllowDispense := FALSE;
+    StopRequest   := TRUE;
+    slot := D1.OrderIndexQueue[1];
+    IF slot > 0 THEN
+        IF NOT GVL_PRG.Orders[slot].PendingDecision THEN
+            IF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
+                State       := 2;
+                StopRequest := FALSE;
+            ELSE
+                latchbox    := TRUE;
+                State       := 1;
+				//tTimeout    := INT_TO_TIME(MAX(D1.QtyQueue[1], D2.QtyQueue[1]) * 1500 + 1000);
+				
+				d1n := 2 * SectionNumber - 1;
+				d2n := d1n + 1;
+				t1 := GVL_PRG.DispStartOffset[d1n]
+					+ DINT_TO_TIME(TIME_TO_DINT(GVL_PRG.MaxRevTime[GVL_PRG.MotorType[d1n]]) * D1.QtyQueue[1])
+					+ T#1S;
+				t2 := GVL_PRG.DispStartOffset[d2n]
+					+ DINT_TO_TIME(TIME_TO_DINT(GVL_PRG.MaxRevTime[GVL_PRG.MotorType[d2n]]) * D2.QtyQueue[1])
+					+ T#1S;
+				tTimeout := MAX(t1, t2);
+				
+				latchEnd    := TRUE;
+                StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
+            END_IF;
+        END_IF;
+    ELSE
+        State       := 2;
+        StopRequest := FALSE;
+    END_IF;
+
+END_CASE
