@@ -1,0 +1,36 @@
+TYPE Dispenser :
+STRUCT
+	//Operator configuration
+	Active : BOOL;
+	SKUID : STRING;
+	Height : INT; 
+	Weight : INT;
+	Level : INT;
+	Set : BOOL;
+	
+	//Level
+	LevelWarningThreshold : INT := 10;
+	SensorLevel : BOOL;
+	LevelDefault : INT; //value saved fo rleve restoring
+	
+	Busy : BOOL;
+	
+	//Motor
+	Motor : BOOL := FALSE; //activation motor
+	inHome : BOOL; //sensor
+	Dispensed : BOOL; //sensor dispensed
+	EndDispense : BOOL;
+	
+	//Queues 
+	QtyQueue : ARRAY[1..3] OF INT; //Quantity to dispense
+	OrderIndexQueue : ARRAY [1..3] OF INT; // Order to which it belongs
+	QueueCount : INT; //positions occupied
+	
+	QtyOriginal : ARRAY[1..3] OF INT;
+	
+	SKUID_Array : ARRAY[0..9] OF WORD;
+	Description : ARRAY[0..19] OF WORD;
+	
+	
+END_STRUCT
+END_TYPE
