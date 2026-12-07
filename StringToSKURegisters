@@ -1,0 +1,38 @@
+FUNCTION StringToSKURegisters : STRING
+VAR_INPUT
+	sInput     : STRING(12);
+    DispNumber : INT;  // 1..10
+END_VAR
+VAR
+	i        : INT;
+    byteHigh : BYTE;
+    byteLow  : BYTE;
+    pStr     : POINTER TO BYTE;
+    pChar    : POINTER TO BYTE;
+    sLen     : INT;
+END_VAR
+
+
+sLen := LEN(sInput);
+pStr := ADR(sInput);
+
+FOR i := 0 TO 5 DO
+    // Byte bajo = carácter en posición par
+    IF (i * 2) < sLen THEN
+        pChar   := pStr + INT_TO_UDINT(i * 2);
+        byteLow := pChar^;
+    ELSE
+        byteLow := 0;
+    END_IF;
+
+    // Byte alto = carácter en posición impar
+    IF (i * 2 + 1) < sLen THEN
+        pChar    := pStr + INT_TO_UDINT(i * 2 + 1);
+        byteHigh := pChar^;
+    ELSE
+        byteHigh := 0;
+    END_IF;
+
+    GVL_PRG.SKURegistersDisp[DispNumber, i] :=
+        SHL(BYTE_TO_WORD(byteHigh), 8) OR BYTE_TO_WORD(byteLow);
+END_FOR;
