@@ -1,0 +1,230 @@
+FUNCTION_BLOCK Initialisation
+VAR_INPUT
+END_VAR
+VAR_OUTPUT
+	AllSet : BOOL;
+END_VAR
+VAR
+	Retain_reset : BOOL;
+	i : INT;
+	j : INT;
+	k : INT;
+	AllActiveInHome : BOOL;
+	AllInactive : BOOL;
+	slot : INT;
+END_VAR
+
+IF GVL_PRG.ESTOP = FALSE THEN 
+    GVL_PRG.Alarm0 := TRUE;
+ 
+    GVL_PRG.D[1].Motor  := FALSE;
+    GVL_PRG.D[2].Motor  := FALSE;
+    GVL_PRG.D[3].Motor  := FALSE;
+    GVL_PRG.D[4].Motor  := FALSE;
+    GVL_PRG.D[5].Motor  := FALSE;
+    GVL_PRG.D[6].Motor  := FALSE;
+    GVL_PRG.D[7].Motor  := FALSE;
+    GVL_PRG.D[8].Motor  := FALSE;
+    GVL_PRG.D[9].Motor  := FALSE;
+    GVL_PRG.D[10].Motor := FALSE;
+ 
+    GVL_PRG.conveyor := FALSE;
+    GVL_PRG.Auto     := FALSE;
+    GVL_PRG.Manual   := FALSE;
+ 
+    GVL_PRG.ESTOP_Retain   := TRUE;
+    GVL_PRG.Rearm          := FALSE;
+    GVL_PRG.EstopDispRearm := 1; // FIX: reiniciar la secuencia para este nuevo ciclo de ESTOP
+ELSE
+    GVL_PRG.Alarm0 := FALSE; // Alarm0 = "ESTOP presionado AHORA"; ESTOP_Retain es la bandera sostenida
+END_IF
+ 
+IF GVL_PRG.ESTOP_Retain THEN
+    FOR i := 1 TO 10 DO
+        IF NOT GVL_PRG.D[i].Active THEN
+            GVL_PRG.DispRearmStatus[i] := 1; // inactivo
+        ELSIF GVL_PRG.D[i].inHome THEN
+            GVL_PRG.DispRearmStatus[i] := 0; // en home
+        ELSE
+            GVL_PRG.DispRearmStatus[i] := 2; // no en home, activo
+        END_IF;
+    END_FOR;
+END_IF; 
+
+MotorHomeState1 := GVL_PRG.DispRearmStatus[1];
+MotorHomeState2 := GVL_PRG.DispRearmStatus[2];
+MotorHomeState3 := GVL_PRG.DispRearmStatus[3];
+MotorHomeState4 := GVL_PRG.DispRearmStatus[4];
+MotorHomeState5 := GVL_PRG.DispRearmStatus[5];
+MotorHomeState6 := GVL_PRG.DispRearmStatus[6];
+MotorHomeState7 := GVL_PRG.DispRearmStatus[7];
+MotorHomeState8 := GVL_PRG.DispRearmStatus[8];
+MotorHomeState9 := GVL_PRG.DispRearmStatus[9];
+MotorHomeState10 := GVL_PRG.DispRearmStatus[10];
+
+GVL_PRG.AllMotorsInHome := AllMotorsHome;
+
+// --- Secuencia de rearme tras liberar el ESTOP ---
+IF GVL_PRG.ESTOP_Retain = TRUE AND GVL_PRG.ESTOP = TRUE THEN
+ 
+    // Parpadeo del botón Reset: el operario debe presionarlo para iniciar el rearme
+    IF GVL_PRG.Reset = TRUE THEN
+        retain_reset := TRUE;
+    END_IF;
+ 
+    IF retain_reset = TRUE AND GVL_PRG.Stop = FALSE AND GVL_PRG.Reset = FALSE AND GVL_PRG.Start = FALSE THEN
+ 
+ 		GVL_PRG.PopUpMotorNotInHome := TRUE;
+		
+		IF GVL_PRG.AllMotorsInHome THEN
+ 			
+			AllInactive := TRUE;
+			FOR i := 1 TO 10 DO
+				IF GVL_PRG.DispRearmStatus[i] <> 1 THEN // alguno no es inactivo
+					AllInactive := FALSE;
+				END_IF;
+			END_FOR;
+			
+			IF AllInactive THEN
+				PopupManager := 10;
+				IF PopupManager = 10 THEN
+					PopupManager := 0;
+				END_IF
+			END_IF;
+            // Verificar que TODOS los dispensadores activos estén en home
+            AllActiveInHome := TRUE;
+            FOR i := 1 TO 10 DO
+                IF GVL_PRG.DispRearmStatus[i] = 2 THEN // activo pero no en home
+                    AllActiveInHome := FALSE;
+                END_IF;
+            END_FOR;
+ 
+ 			IF AllActiveInHome THEN
+ 
+                GVL_PRG.CountOrdersAffected := 0;
+ 
+                FOR i := 1 TO GVL_PRG.MAX_BOXES DO
+                    IF GVL_PRG.Orders[i].Active THEN
+ 
+                        IF GVL_PRG.Orders[i].BoxEntered AND NOT GVL_PRG.Orders[i].Completed THEN
+                            // Orden afectada: caja entró pero no terminó
+ 
+                            GVL_PRG.CountOrdersAffected := GVL_PRG.CountOrdersAffected + 1;
+                            slot := GVL_PRG.CountOrdersAffected;
+ 
+                            IF slot <= 4 THEN
+                                GVL_PRG.AffectedOrders[slot].ID        := GVL_PRG.Orders[i].ID;
+                                GVL_PRG.AffectedOrders[slot].Completed := FALSE;
+                                GVL_PRG.AffectedOrders[slot].Affected  := TRUE;
+ 
+                                FOR j := 1 TO 10 DO
+                                    // QtyOriginal[1] = lo que se pidió originalmente
+                                    // QtyQueue[1] = lo que queda por dispensar
+                                    // Diferencia = lo que ya se dispensó
+                                    GVL_PRG.AffectedOrders[slot].TotalExpected[j] :=
+                                        GVL_PRG.D[j].QtyOriginal[1];
+                                    GVL_PRG.AffectedOrders[slot].TotalDispensed[j] :=
+                                        GVL_PRG.D[j].QtyOriginal[1] - GVL_PRG.D[j].QtyQueue[1];
+                                END_FOR;
+                            END_IF;
+ 
+                            // Volcar al historial como incompleta
+                            GVL_PRG.History[GVL_PRG.HistoryHead].ID          := GVL_PRG.Orders[i].ID;
+                            GVL_PRG.History[GVL_PRG.HistoryHead].CompletedOK := FALSE;
+                            GVL_PRG.HistoryHead := GVL_PRG.HistoryHead MOD 20 + 1;
+                            IF GVL_PRG.HistoryCount < 20 THEN
+                                GVL_PRG.HistoryCount := GVL_PRG.HistoryCount + 1;
+                            END_IF;
+ 
+                            // Limpiar cola de esta orden en todos los dispensadores
+                            FOR j := 1 TO 10 DO
+                                // Encontrar la posición de esta orden en la cola
+                                FOR k := 1 TO 3 DO
+                                    IF GVL_PRG.D[j].OrderIndexQueue[k] = i THEN
+                                        GVL_PRG.D[j].QtyQueue[k]        := 0;
+                                        GVL_PRG.D[j].QtyOriginal[k]     := 0;
+                                        GVL_PRG.D[j].OrderIndexQueue[k] := 0;
+                                        IF GVL_PRG.D[j].QueueCount > 0 THEN
+                                            GVL_PRG.D[j].QueueCount := GVL_PRG.D[j].QueueCount - 1;
+                                        END_IF;
+                                    END_IF;
+                                END_FOR;
+                            END_FOR;
+ 
+                            GVL_PRG.Orders[i].Active    := FALSE;
+                            GVL_PRG.Orders[i].BoxEntered := FALSE;
+ 
+                            IF GVL_PRG.NumBoxesInSystem > 0 THEN
+                                GVL_PRG.NumBoxesInSystem := GVL_PRG.NumBoxesInSystem - 1;
+                            END_IF;
+ 
+                        ELSIF NOT GVL_PRG.Orders[i].BoxEntered THEN
+                            // La caja no llegó: conservar la orden en el sistema
+                            // Se ejecutará normalmente cuando llegue la caja
+                            // Solo resetear BoxEntered por si acaso
+                            GVL_PRG.Orders[i].BoxEntered := FALSE;
+                            // No limpiar colas ni liberar el slot
+                        END_IF;
+ 
+                    END_IF;
+                END_FOR;
+ 
+                // Rearme completado
+                GVL_PRG.PopUpMotorNotInHome := FALSE;
+                GVL_PRG.AllMotorsInHome     := FALSE;
+                GVL_PRG.Rearm               := TRUE;
+                retain_reset                := FALSE;
+                GVL_PRG.ESTOP_Retain        := FALSE;
+ 
+            ELSE
+                // No todos en home: ignorar botón
+                GVL_PRG.AllMotorsInHome := FALSE;
+            END_IF;
+        END_IF;
+    END_IF;
+END_IF;
+ 
+// --- AllSet: todos los dispensadores ACTIVOS tienen Set = TRUE ---
+AllSet := NOT (
+    (GVL_PRG.D[1].Active  = TRUE AND GVL_PRG.D[1].Set  <> TRUE) OR
+    (GVL_PRG.D[2].Active  = TRUE AND GVL_PRG.D[2].Set  <> TRUE) OR
+    (GVL_PRG.D[3].Active  = TRUE AND GVL_PRG.D[3].Set  <> TRUE) OR
+    (GVL_PRG.D[4].Active  = TRUE AND GVL_PRG.D[4].Set  <> TRUE) OR
+    (GVL_PRG.D[5].Active  = TRUE AND GVL_PRG.D[5].Set  <> TRUE) OR
+    (GVL_PRG.D[6].Active  = TRUE AND GVL_PRG.D[6].Set  <> TRUE) OR
+    (GVL_PRG.D[7].Active  = TRUE AND GVL_PRG.D[7].Set  <> TRUE) OR
+    (GVL_PRG.D[8].Active  = TRUE AND GVL_PRG.D[8].Set  <> TRUE) OR
+    (GVL_PRG.D[9].Active  = TRUE AND GVL_PRG.D[9].Set  <> TRUE) OR
+    (GVL_PRG.D[10].Active = TRUE AND GVL_PRG.D[10].Set <> TRUE)
+);
+ 
+ 
+// --- Inicialización de botones HMI al arrancar el PLC (una sola vez) ---
+IF GVL_PRG.init = TRUE THEN
+    GVL_PRG.Auto              := FALSE;
+    GVL_PRG.Manual            := FALSE;
+    GVL_PRG.CycleEnd          := FALSE;
+    GVL_PRG.SetupConfirm      := FALSE;
+    GVL_PRG.ManualMotorActive := FALSE;
+    GVL_PRG.ManualDisp1  := FALSE;
+    GVL_PRG.ManualDisp2  := FALSE;
+    GVL_PRG.ManualDisp3  := FALSE;
+    GVL_PRG.ManualDisp4  := FALSE;
+    GVL_PRG.ManualDisp5  := FALSE;
+    GVL_PRG.ManualDisp6  := FALSE;
+    GVL_PRG.ManualDisp7  := FALSE;
+    GVL_PRG.ManualDisp8  := FALSE;
+    GVL_PRG.ManualDisp9  := FALSE;
+    GVL_PRG.ManualDisp10 := FALSE;
+    GVL_PRG.SetupConfirmAll := FALSE;
+    GVL_PRG.SetupActivate   := FALSE;
+    GVL_PRG.FreeWayMotor    := FALSE;
+ 
+    FOR i := 1 TO 10 DO
+        GVL_PRG.SetupDisp[i] := FALSE;
+    END_FOR;
+ 
+    GVL_PRG.EstopDispRearm := 1;
+    GVL_PRG.init := FALSE;
+END_IF
+ 
