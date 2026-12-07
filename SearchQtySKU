@@ -1,0 +1,22 @@
+FUNCTION SearchQtySKU : int
+VAR_INPUT
+	Ord : Order;
+	SKU : STRING;
+END_VAR
+VAR
+	i : INT;
+END_VAR
+
+SearchQtySKU := 0;
+
+IF TRIM(SKU) = '' THEN
+	RETURN;
+END_IF
+
+i := 0;
+WHILE i < (Ord.DiferentProductQty * 2) DO
+	IF TRIM(Ord.SKUIDs[i]) = TRIM(SKU) THEN
+		SearchQtySKU := STRING_TO_INT(Ord.SKUIDs[i+1]);
+	END_IF
+	i := i + 2;
+END_WHILE
