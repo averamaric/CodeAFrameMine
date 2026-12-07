@@ -1,0 +1,1233 @@
+PROGRAM HMI_DataManager
+VAR
+	i            : INT;
+    j            : INT;
+    slot         : INT;
+    ActiveSlot   : INT;   // slot de la orden actualmente activa (primera encontrada)
+    NextSlot     : INT;   // slot de la siguiente orden en cola
+	k : INT;
+	
+ 
+    // Contadores de alarmas/warnings (flancos de subida)
+    TrigAlarm    : R_TRIG;
+    TrigWarning  : R_TRIG;
+    AnyActionAlarm : BOOL;
+    AnyWarning     : BOOL;
+ 
+    // Ciclo time
+    CycleTimer   : TON;
+    CycleRunning : BOOL;
+ 
+    // Reset diario
+    TrigDailyReset : R_TRIG;
+END_VAR
+
+GVL_PRG.ManualDisp1 := ManualDisp1;
+GVL_PRG.ManualDisp2 := ManualDisp2;
+GVL_PRG.ManualDisp3 := ManualDisp3;
+GVL_PRG.ManualDisp4 := ManualDisp4;
+GVL_PRG.ManualDisp5 := ManualDisp5;
+GVL_PRG.ManualDisp6 := ManualDisp6;
+GVL_PRG.ManualDisp7 := ManualDisp7;
+GVL_PRG.ManualDisp8 := ManualDisp8;
+GVL_PRG.ManualDisp9 := ManualDisp9;
+GVL_PRG.ManualDisp10 := ManualDisp10;
+
+GVL_PRG.SetupDisp[1] := SetupDisp1;
+GVL_PRG.SetupDisp[2] := SetupDisp2;
+GVL_PRG.SetupDisp[3] := SetupDisp3;
+GVL_PRG.SetupDisp[4] := SetupDisp4;
+GVL_PRG.SetupDisp[5] := SetupDisp5;
+GVL_PRG.SetupDisp[6] := SetupDisp6;
+GVL_PRG.SetupDisp[7] := SetupDisp7;
+GVL_PRG.SetupDisp[8] := SetupDisp8;
+GVL_PRG.SetupDisp[9] := SetupDisp9;
+GVL_PRG.SetupDisp[10] := SetupDisp10;
+
+GVL_PRG.SetupConfirmAll := SetupConfirmAll;
+GVL_PRG.SetupActivate := SetupActivate;
+
+TrigDailyReset(CLK := GVL_PRG.DailyReset);
+IF TrigDailyReset.Q THEN
+    GVL_PRG.OrdersCompletedToday := 0;
+    GVL_PRG.AlarmsCounter        := 0;
+    GVL_PRG.WarningsCounter      := 0;
+	GVL_PRG.TotalItemsDispensedToday := 0;
+    FOR i := 1 TO 10 DO
+        GVL_PRG.ItemsDispensedToday[i] := 0;
+    END_FOR;
+    GVL_PRG.DailyReset := FALSE; // consumir pulso
+END_IF;
+
+AnyActionAlarm :=
+    GVL_PRG.Alarm0 OR GVL_PRG.Alarm1 OR GVL_PRG.Alarm2 OR
+    GVL_PRG.Alarm4 OR GVL_PRG.Alarm5 OR GVL_PRG.Alarm11 OR
+    GVL_PRG.Alarm_QueueDesync OR
+    GVL_PRG.AlarmLevelZero[1]  OR GVL_PRG.AlarmLevelZero[2]  OR
+    GVL_PRG.AlarmLevelZero[3]  OR GVL_PRG.AlarmLevelZero[4]  OR
+    GVL_PRG.AlarmLevelZero[5]  OR GVL_PRG.AlarmLevelZero[6]  OR
+    GVL_PRG.AlarmLevelZero[7]  OR GVL_PRG.AlarmLevelZero[8]  OR
+    GVL_PRG.AlarmLevelZero[9]  OR GVL_PRG.AlarmLevelZero[10];
+ 
+AnyWarning :=
+    GVL_PRG.Warning1 OR GVL_PRG.Warning2 OR GVL_PRG.Warning3 OR GVL_PRG.Warning4 OR
+    GVL_PRG.Alarm_OrderTimeout OR
+    GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
+    GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
+    GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR
+    GVL_PRG.WarningLevelLow[7]  OR GVL_PRG.WarningLevelLow[8]  OR
+    GVL_PRG.WarningLevelLow[9]  OR GVL_PRG.WarningLevelLow[10];
+ 
+TrigAlarm(CLK := AnyActionAlarm);
+IF TrigAlarm.Q THEN
+    GVL_PRG.AlarmsCounter := GVL_PRG.AlarmsCounter + 1;
+END_IF;
+ 
+TrigWarning(CLK := AnyWarning);
+IF TrigWarning.Q THEN
+    GVL_PRG.WarningsCounter := GVL_PRG.WarningsCounter + 1;
+END_IF;
+
+GVL_PRG.NoDispFail := 0;
+GVL_PRG.NoDispWar  := 0;
+GVL_PRG.NoDispOff  := 0;
+ 
+FOR j := 1 TO 10 DO
+ 
+    // --- Overview: 0=on, 1=low level (<20), 2=very low/empty (<7) ---
+    IF NOT GVL_PRG.D[j].Active THEN
+        GVL_PRG.DispOverviewState[j] := 1; // inactivo = empty en overview
+    ELSIF GVL_PRG.D[j].Level < 7 THEN
+        GVL_PRG.DispOverviewState[j] := 3; // very low / empty
+    ELSIF GVL_PRG.D[j].Level < 20 THEN
+        GVL_PRG.DispOverviewState[j] := 2; // low level
+    ELSE
+        GVL_PRG.DispOverviewState[j] := 0; // on / normal
+    END_IF;
+ 
+    // --- InsufStock: 0=enough, 1=not active, 2=not enough stock ---
+    IF NOT GVL_PRG.D[j].Active THEN
+        GVL_PRG.DispInsufStockState[j] := 1;
+    ELSIF GVL_PRG.Alarm7[j-1] THEN
+        GVL_PRG.DispInsufStockState[j] := 2;
+    ELSE
+        GVL_PRG.DispInsufStockState[j] := 0;
+    END_IF;
+ 
+    // --- Missing Setup: 0=good, 2=missing/incorrect ---
+    IF (GVL_PRG.D[j].Active AND NOT GVL_PRG.D[j].Set) OR
+       (GVL_PRG.D[j].Set AND GVL_PRG.D[j].Active AND
+        (GVL_PRG.D[j].Height <= 0 OR GVL_PRG.D[j].Weight <= 0 OR
+         GVL_PRG.D[j].Level <= 20  OR TRIM(GVL_PRG.D[j].SKUID) = '')) THEN
+        GVL_PRG.DispMissingSetup[j] := 2;
+    ELSE
+        GVL_PRG.DispMissingSetup[j] := 0;
+    END_IF;
+	
+	 // --- not in home ---
+    IF (GVL_PRG.D[j].Active AND NOT GVL_PRG.D[j].inHome) THEN
+        GVL_PRG.DispMotorsInHome[j] := 2;
+    ELSIF NOT GVL_PRG.D[j].Active THEN
+        GVL_PRG.DispMissingSetup[j] := 1;
+	ELSE
+		GVL_PRG.DispMissingSetup[j] := 0;
+    END_IF;
+ 
+    // --- Contadores globales de estado ---
+    IF GVL_PRG.Alarm9[j] OR GVL_PRG.Alarm10[j] OR GVL_PRG.Alarm12[j] THEN
+        GVL_PRG.NoDispFail := GVL_PRG.NoDispFail + 1;
+    END_IF;
+    IF GVL_PRG.WarningLevelLow[j] THEN
+        GVL_PRG.NoDispWar := GVL_PRG.NoDispWar + 1;
+    END_IF;
+    IF NOT GVL_PRG.D[j].Active THEN
+        GVL_PRG.NoDispOff := GVL_PRG.NoDispOff + 1;
+    END_IF;
+ 
+END_FOR;
+
+ActiveSlot := 0;
+NextSlot   := 0;
+ 
+FOR i := 1 TO GVL_PRG.MAX_BOXES DO
+    IF GVL_PRG.Orders[i].Active THEN
+        IF ActiveSlot = 0 THEN
+            ActiveSlot := i;
+        ELSIF NextSlot = 0 THEN
+            NextSlot := i;
+        END_IF;
+    END_IF;
+END_FOR;
+ (*
+// ActualOrder — ID de la orden activa actual
+ActualOrder := '';
+NoItems     := 0;
+IF ActiveSlot > 0 THEN
+    ActualOrder := GVL_PRG.Orders[ActiveSlot].ID;
+    // NoItems: sumar cantidades del array SKUIDs (posiciones impares = qty)
+    FOR i := 1 TO GVL_PRG.Orders[ActiveSlot].DiferentProductQty DO
+        NoItems := NoItems + STRING_TO_INT(GVL_PRG.Orders[ActiveSlot].SKUIDs[(i-1)*2 + 1]);
+    END_FOR;
+END_IF;
+ 
+// NextOrder — ID de la siguiente orden en cola
+NextOrder := '';
+IF NextSlot > 0 THEN
+    NextOrder := GVL_PRG.Orders[NextSlot].ID;
+END_IF;
+ 
+// PreviousOrder — último en el historial
+PreviousOrder := '';
+IF GVL_PRG.HistoryCount > 0 THEN
+    // HistoryHead apunta al próximo slot a escribir, el anterior es el último escrito
+    j := GVL_PRG.HistoryHead - 1;
+    IF j < 1 THEN j := 20; END_IF;
+    PreviousOrder := GVL_PRG.History[j].ID;
+END_IF;
+*) 
+// NoOrders
+NoOrders := GVL_PRG.NumBoxesInSystem;
+
+ 
+// Estado dispensadores — Overview
+Disp1State  := GVL_PRG.DispOverviewState[1];
+Disp2State  := GVL_PRG.DispOverviewState[2];
+Disp3State  := GVL_PRG.DispOverviewState[3];
+Disp4State  := GVL_PRG.DispOverviewState[4];
+Disp5State  := GVL_PRG.DispOverviewState[5];
+Disp6State  := GVL_PRG.DispOverviewState[6];
+Disp7State  := GVL_PRG.DispOverviewState[7];
+Disp8State  := GVL_PRG.DispOverviewState[8];
+Disp9State  := GVL_PRG.DispOverviewState[9];
+Disp10State := GVL_PRG.DispOverviewState[10];
+
+//insuf stock state
+DispInsfState1 := GVL_PRG.DispInsufStockState[1];
+DispInsfState2 := GVL_PRG.DispInsufStockState[2];
+DispInsfState3 := GVL_PRG.DispInsufStockState[3];
+DispInsfState4 := GVL_PRG.DispInsufStockState[4];
+DispInsfState5 := GVL_PRG.DispInsufStockState[5];
+DispInsfState6 := GVL_PRG.DispInsufStockState[6];
+DispInsfState7 := GVL_PRG.DispInsufStockState[7];
+DispInsfState8 := GVL_PRG.DispInsufStockState[8];
+DispInsfState9 := GVL_PRG.DispInsufStockState[9];
+DispInsfState10 := GVL_PRG.DispInsufStockState[10];
+
+//missing state
+MissingState1 := GVL_PRG.DispMissingSetup[1];
+MissingState2 := GVL_PRG.DispMissingSetup[2];
+MissingState3 := GVL_PRG.DispMissingSetup[3];
+MissingState4 := GVL_PRG.DispMissingSetup[4];
+MissingState5 := GVL_PRG.DispMissingSetup[5];
+MissingState6 := GVL_PRG.DispMissingSetup[6];
+MissingState7 := GVL_PRG.DispMissingSetup[7];
+MissingState8 := GVL_PRG.DispMissingSetup[8];
+MissingState9 := GVL_PRG.DispMissingSetup[9];
+MissingState10 := GVL_PRG.DispMissingSetup[10];
+
+//InHome State
+(*
+MotorHomeState1 := GVL_PRG.DispMotorsInHome[1];
+MotorHomeState2 := GVL_PRG.DispMotorsInHome[2];
+MotorHomeState3 := GVL_PRG.DispMotorsInHome[3];
+MotorHomeState4 := GVL_PRG.DispMotorsInHome[4];
+MotorHomeState5 := GVL_PRG.DispMotorsInHome[5];
+MotorHomeState6 := GVL_PRG.DispMotorsInHome[6];
+MotorHomeState7 := GVL_PRG.DispMotorsInHome[7];
+MotorHomeState8 := GVL_PRG.DispMotorsInHome[8];
+MotorHomeState9 := GVL_PRG.DispMotorsInHome[9];
+MotorHomeState10 := GVL_PRG.DispMotorsInHome[10];
+*)
+ 
+// Contadores de estado
+NoDispActive := GVL_PRG.NumDispActive;
+NoDispFail   := GVL_PRG.NoDispFail;
+NoDispWar    := GVL_PRG.NoDispWar;
+NoDispOff    := GVL_PRG.NoDispOff;
+ 
+// Items pendientes por dispensador (orden actual)
+NoItemsDisp1  := GVL_PRG.D[1].QtyQueue[1];
+NoItemsDisp2  := GVL_PRG.D[2].QtyQueue[1];
+NoItemsDisp3  := GVL_PRG.D[3].QtyQueue[1];
+NoItemsDisp4  := GVL_PRG.D[4].QtyQueue[1];
+NoItemsDisp5  := GVL_PRG.D[5].QtyQueue[1];
+NoItemsDisp6  := GVL_PRG.D[6].QtyQueue[1];
+NoItemsDisp7  := GVL_PRG.D[7].QtyQueue[1];
+NoItemsDisp8  := GVL_PRG.D[8].QtyQueue[1];
+NoItemsDisp9  := GVL_PRG.D[9].QtyQueue[1];
+NoItemsDisp10 := GVL_PRG.D[10].QtyQueue[1];
+ 
+// Items dispensados hoy por dispensador
+NoItemsDispensed1  := GVL_PRG.ItemsDispensedToday[1];
+NoItemsDispensed2  := GVL_PRG.ItemsDispensedToday[2];
+NoItemsDispensed3  := GVL_PRG.ItemsDispensedToday[3];
+NoItemsDispensed4  := GVL_PRG.ItemsDispensedToday[4];
+NoItemsDispensed5  := GVL_PRG.ItemsDispensedToday[5];
+NoItemsDispensed6  := GVL_PRG.ItemsDispensedToday[6];
+NoItemsDispensed7  := GVL_PRG.ItemsDispensedToday[7];
+NoItemsDispensed8  := GVL_PRG.ItemsDispensedToday[8];
+NoItemsDispensed9  := GVL_PRG.ItemsDispensedToday[9];
+NoItemsDispensed10 := GVL_PRG.ItemsDispensedToday[10];
+ 
+// Nivel actual por dispensador (sensor level)
+NoItemsSensorLevelDisp1  := GVL_PRG.D[1].SensorLevel;
+NoItemsSensorLevelDisp2  := GVL_PRG.D[2].SensorLevel;
+NoItemsSensorLevelDisp3  := GVL_PRG.D[3].SensorLevel;
+NoItemsSensorLevelDisp4  := GVL_PRG.D[4].SensorLevel;
+NoItemsSensorLevelDisp5  := GVL_PRG.D[5].SensorLevel;
+NoItemsSensorLevelDisp6  := GVL_PRG.D[6].SensorLevel;
+NoItemsSensorLevelDisp7  := GVL_PRG.D[7].SensorLevel;
+NoItemsSensorLevelDisp8  := GVL_PRG.D[8].SensorLevel;
+NoItemsSensorLevelDisp9  := GVL_PRG.D[9].SensorLevel;
+NoItemsSensorLevelDisp10 := GVL_PRG.D[10].SensorLevel;
+ 
+StringToSKURegisters(sInput := GVL_PRG.D[1].SKUID, DispNumber := 1);
+
+IF GVL_PRG.ManualDisp1 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[1,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[1,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[1,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[1,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[1,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[1,5];
+	LevelManual := GVL_PRG.D[1].LevelDefault;
+	DescManual1 := GVL_PRG.D[1].Description[0];
+	DescManual2 := GVL_PRG.D[1].Description[1];
+	DescManual3 := GVL_PRG.D[1].Description[2];
+	DescManual4 := GVL_PRG.D[1].Description[3];
+	DescManual5 := GVL_PRG.D[1].Description[4];
+	DescManual6 := GVL_PRG.D[1].Description[5];
+	DescManual7 := GVL_PRG.D[1].Description[6];
+	DescManual8 := GVL_PRG.D[1].Description[7];
+	DescManual9 := GVL_PRG.D[1].Description[8];
+	DescManual10 := GVL_PRG.D[1].Description[9];
+	DescManual11 := GVL_PRG.D[1].Description[10];
+	DescManual12 := GVL_PRG.D[1].Description[11];
+	DescManual13 := GVL_PRG.D[1].Description[12];
+	DescManual14 := GVL_PRG.D[1].Description[13];
+	DescManual15 := GVL_PRG.D[1].Description[14];
+	DescManual16 := GVL_PRG.D[1].Description[15];
+	DescManual17 := GVL_PRG.D[1].Description[16];
+	DescManual18 := GVL_PRG.D[1].Description[17];
+	DescManual19 := GVL_PRG.D[1].Description[18];
+	DescManual20 := GVL_PRG.D[1].Description[19];
+	
+ELSIF GVL_PRG.ManualDisp2 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[2,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[2,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[2,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[2,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[2,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[2,5];
+	LevelManual := GVL_PRG.D[2].LevelDefault;
+	DescManual1 := GVL_PRG.D[2].Description[0];
+	DescManual2 := GVL_PRG.D[2].Description[1];
+	DescManual3 := GVL_PRG.D[2].Description[2];
+	DescManual4 := GVL_PRG.D[2].Description[3];
+	DescManual5 := GVL_PRG.D[2].Description[4];
+	DescManual6 := GVL_PRG.D[2].Description[5];
+	DescManual7 := GVL_PRG.D[2].Description[6];
+	DescManual8 := GVL_PRG.D[2].Description[7];
+	DescManual9 := GVL_PRG.D[2].Description[8];
+	DescManual10 := GVL_PRG.D[2].Description[9];
+	DescManual11 := GVL_PRG.D[2].Description[10];
+	DescManual12 := GVL_PRG.D[2].Description[11];
+	DescManual13 := GVL_PRG.D[2].Description[12];
+	DescManual14 := GVL_PRG.D[2].Description[13];
+	DescManual15 := GVL_PRG.D[2].Description[14];
+	DescManual16 := GVL_PRG.D[2].Description[15];
+	DescManual17 := GVL_PRG.D[2].Description[16];
+	DescManual18 := GVL_PRG.D[2].Description[17];
+	DescManual19 := GVL_PRG.D[2].Description[18];
+	DescManual20 := GVL_PRG.D[2].Description[19];
+ELSIF GVL_PRG.ManualDisp3 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[3,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[3,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[3,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[3,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[3,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[3,5];
+	LevelManual := GVL_PRG.D[3].LevelDefault;
+	DescManual1 := GVL_PRG.D[3].Description[0];
+	DescManual2 := GVL_PRG.D[3].Description[1];
+	DescManual3 := GVL_PRG.D[3].Description[2];
+	DescManual4 := GVL_PRG.D[3].Description[3];
+	DescManual5 := GVL_PRG.D[3].Description[4];
+	DescManual6 := GVL_PRG.D[3].Description[5];
+	DescManual7 := GVL_PRG.D[3].Description[6];
+	DescManual8 := GVL_PRG.D[3].Description[7];
+	DescManual9 := GVL_PRG.D[3].Description[8];
+	DescManual10 := GVL_PRG.D[3].Description[9];
+	DescManual11 := GVL_PRG.D[3].Description[10];
+	DescManual12 := GVL_PRG.D[3].Description[11];
+	DescManual13 := GVL_PRG.D[3].Description[12];
+	DescManual14 := GVL_PRG.D[3].Description[13];
+	DescManual15 := GVL_PRG.D[3].Description[14];
+	DescManual16 := GVL_PRG.D[3].Description[15];
+	DescManual17 := GVL_PRG.D[3].Description[16];
+	DescManual18 := GVL_PRG.D[3].Description[17];
+	DescManual19 := GVL_PRG.D[3].Description[18];
+	DescManual20 := GVL_PRG.D[3].Description[19];
+	
+ELSIF GVL_PRG.ManualDisp4 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[4,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[4,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[4,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[4,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[4,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[4,5];
+	LevelManual := GVL_PRG.D[4].LevelDefault;
+	DescManual1 := GVL_PRG.D[4].Description[0];
+	DescManual2 := GVL_PRG.D[4].Description[1];
+	DescManual3 := GVL_PRG.D[4].Description[2];
+	DescManual4 := GVL_PRG.D[4].Description[3];
+	DescManual5 := GVL_PRG.D[4].Description[4];
+	DescManual6 := GVL_PRG.D[4].Description[5];
+	DescManual7 := GVL_PRG.D[4].Description[6];
+	DescManual8 := GVL_PRG.D[4].Description[7];
+	DescManual9 := GVL_PRG.D[4].Description[8];
+	DescManual10 := GVL_PRG.D[4].Description[9];
+	DescManual11 := GVL_PRG.D[4].Description[10];
+	DescManual12 := GVL_PRG.D[4].Description[11];
+	DescManual13 := GVL_PRG.D[4].Description[12];
+	DescManual14 := GVL_PRG.D[4].Description[13];
+	DescManual15 := GVL_PRG.D[4].Description[14];
+	DescManual16 := GVL_PRG.D[4].Description[15];
+	DescManual17 := GVL_PRG.D[4].Description[16];
+	DescManual18 := GVL_PRG.D[4].Description[17];
+	DescManual19 := GVL_PRG.D[4].Description[18];
+	DescManual20 := GVL_PRG.D[4].Description[19];
+ELSIF GVL_PRG.ManualDisp5 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[5,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[5,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[5,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[5,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[5,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[5,5];
+	LevelManual := GVL_PRG.D[5].LevelDefault;
+	DescManual1 := GVL_PRG.D[5].Description[0];
+	DescManual2 := GVL_PRG.D[5].Description[1];
+	DescManual3 := GVL_PRG.D[5].Description[2];
+	DescManual4 := GVL_PRG.D[5].Description[3];
+	DescManual5 := GVL_PRG.D[5].Description[4];
+	DescManual6 := GVL_PRG.D[5].Description[5];
+	DescManual7 := GVL_PRG.D[5].Description[6];
+	DescManual8 := GVL_PRG.D[5].Description[7];
+	DescManual9 := GVL_PRG.D[5].Description[8];
+	DescManual10 := GVL_PRG.D[5].Description[9];
+	DescManual11 := GVL_PRG.D[5].Description[10];
+	DescManual12 := GVL_PRG.D[5].Description[11];
+	DescManual13 := GVL_PRG.D[5].Description[12];
+	DescManual14 := GVL_PRG.D[5].Description[13];
+	DescManual15 := GVL_PRG.D[5].Description[14];
+	DescManual16 := GVL_PRG.D[5].Description[15];
+	DescManual17 := GVL_PRG.D[5].Description[16];
+	DescManual18 := GVL_PRG.D[5].Description[17];
+	DescManual19 := GVL_PRG.D[5].Description[18];
+	DescManual20 := GVL_PRG.D[5].Description[19];
+ELSIF GVL_PRG.ManualDisp6 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[6,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[6,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[6,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[6,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[6,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[6,5];
+	LevelManual := GVL_PRG.D[6].LevelDefault;
+	DescManual1 := GVL_PRG.D[6].Description[0];
+	DescManual2 := GVL_PRG.D[6].Description[1];
+	DescManual3 := GVL_PRG.D[6].Description[2];
+	DescManual4 := GVL_PRG.D[6].Description[3];
+	DescManual5 := GVL_PRG.D[6].Description[4];
+	DescManual6 := GVL_PRG.D[6].Description[5];
+	DescManual7 := GVL_PRG.D[6].Description[6];
+	DescManual8 := GVL_PRG.D[6].Description[7];
+	DescManual9 := GVL_PRG.D[6].Description[8];
+	DescManual10 := GVL_PRG.D[6].Description[9];
+	DescManual11 := GVL_PRG.D[6].Description[10];
+	DescManual12 := GVL_PRG.D[6].Description[11];
+	DescManual13 := GVL_PRG.D[6].Description[12];
+	DescManual14 := GVL_PRG.D[6].Description[13];
+	DescManual15 := GVL_PRG.D[6].Description[14];
+	DescManual16 := GVL_PRG.D[6].Description[15];
+	DescManual17 := GVL_PRG.D[6].Description[16];
+	DescManual18 := GVL_PRG.D[6].Description[17];
+	DescManual19 := GVL_PRG.D[6].Description[18];
+	DescManual20 := GVL_PRG.D[6].Description[19];
+ELSIF GVL_PRG.ManualDisp7 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[7,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[7,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[7,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[7,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[7,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[7,5];
+	LevelManual := GVL_PRG.D[7].LevelDefault;
+	DescManual1 := GVL_PRG.D[7].Description[0];
+	DescManual2 := GVL_PRG.D[7].Description[1];
+	DescManual3 := GVL_PRG.D[7].Description[2];
+	DescManual4 := GVL_PRG.D[7].Description[3];
+	DescManual5 := GVL_PRG.D[7].Description[4];
+	DescManual6 := GVL_PRG.D[7].Description[5];
+	DescManual7 := GVL_PRG.D[7].Description[6];
+	DescManual8 := GVL_PRG.D[7].Description[7];
+	DescManual9 := GVL_PRG.D[7].Description[8];
+	DescManual10 := GVL_PRG.D[7].Description[9];
+	DescManual11 := GVL_PRG.D[7].Description[10];
+	DescManual12 := GVL_PRG.D[7].Description[11];
+	DescManual13 := GVL_PRG.D[7].Description[12];
+	DescManual14 := GVL_PRG.D[7].Description[13];
+	DescManual15 := GVL_PRG.D[7].Description[14];
+	DescManual16 := GVL_PRG.D[7].Description[15];
+	DescManual17 := GVL_PRG.D[7].Description[16];
+	DescManual18 := GVL_PRG.D[7].Description[17];
+	DescManual19 := GVL_PRG.D[7].Description[18];
+	DescManual20 := GVL_PRG.D[7].Description[19];
+ELSIF GVL_PRG.ManualDisp8 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[8,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[8,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[8,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[8,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[8,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[8,5];
+	LevelManual := GVL_PRG.D[8].LevelDefault;
+	DescManual1 := GVL_PRG.D[8].Description[0];
+	DescManual2 := GVL_PRG.D[8].Description[1];
+	DescManual3 := GVL_PRG.D[8].Description[2];
+	DescManual4 := GVL_PRG.D[8].Description[3];
+	DescManual5 := GVL_PRG.D[8].Description[4];
+	DescManual6 := GVL_PRG.D[8].Description[5];
+	DescManual7 := GVL_PRG.D[8].Description[6];
+	DescManual8 := GVL_PRG.D[8].Description[7];
+	DescManual9 := GVL_PRG.D[8].Description[8];
+	DescManual10 := GVL_PRG.D[8].Description[9];
+	DescManual11 := GVL_PRG.D[8].Description[10];
+	DescManual12 := GVL_PRG.D[8].Description[11];
+	DescManual13 := GVL_PRG.D[8].Description[12];
+	DescManual14 := GVL_PRG.D[8].Description[13];
+	DescManual15 := GVL_PRG.D[8].Description[14];
+	DescManual16 := GVL_PRG.D[8].Description[15];
+	DescManual17 := GVL_PRG.D[8].Description[16];
+	DescManual18 := GVL_PRG.D[8].Description[17];
+	DescManual19 := GVL_PRG.D[8].Description[18];
+	DescManual20 := GVL_PRG.D[8].Description[19];
+ELSIF GVL_PRG.ManualDisp9 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[9,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[9,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[9,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[9,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[9,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[9,5];
+	LevelManual := GVL_PRG.D[9].LevelDefault;
+	DescManual1 := GVL_PRG.D[9].Description[0];
+	DescManual2 := GVL_PRG.D[9].Description[1];
+	DescManual3 := GVL_PRG.D[9].Description[2];
+	DescManual4 := GVL_PRG.D[9].Description[3];
+	DescManual5 := GVL_PRG.D[9].Description[4];
+	DescManual6 := GVL_PRG.D[9].Description[5];
+	DescManual7 := GVL_PRG.D[9].Description[6];
+	DescManual8 := GVL_PRG.D[9].Description[7];
+	DescManual9 := GVL_PRG.D[9].Description[8];
+	DescManual10 := GVL_PRG.D[9].Description[9];
+	DescManual11 := GVL_PRG.D[9].Description[10];
+	DescManual12 := GVL_PRG.D[9].Description[11];
+	DescManual13 := GVL_PRG.D[9].Description[12];
+	DescManual14 := GVL_PRG.D[9].Description[13];
+	DescManual15 := GVL_PRG.D[9].Description[14];
+	DescManual16 := GVL_PRG.D[9].Description[15];
+	DescManual17 := GVL_PRG.D[9].Description[16];
+	DescManual18 := GVL_PRG.D[9].Description[17];
+	DescManual19 := GVL_PRG.D[9].Description[18];
+	DescManual20 := GVL_PRG.D[9].Description[19];
+ELSIF GVL_PRG.ManualDisp10 THEN
+	DispManual1 := GVL_PRG.SKURegistersDisp[10,0];
+	DispManual2 := GVL_PRG.SKURegistersDisp[10,1];
+	DispManual3 := GVL_PRG.SKURegistersDisp[10,2];
+	DispManual4 := GVL_PRG.SKURegistersDisp[10,3];
+	DispManual5 := GVL_PRG.SKURegistersDisp[10,4];
+	DispManual6 := GVL_PRG.SKURegistersDisp[10,5];
+	LevelManual := GVL_PRG.D[10].LevelDefault;
+	DescManual1 := GVL_PRG.D[10].Description[0];
+	DescManual2 := GVL_PRG.D[10].Description[1];
+	DescManual3 := GVL_PRG.D[10].Description[2];
+	DescManual4 := GVL_PRG.D[10].Description[3];
+	DescManual5 := GVL_PRG.D[10].Description[4];
+	DescManual6 := GVL_PRG.D[10].Description[5];
+	DescManual7 := GVL_PRG.D[10].Description[6];
+	DescManual8 := GVL_PRG.D[10].Description[7];
+	DescManual9 := GVL_PRG.D[10].Description[8];
+	DescManual10 := GVL_PRG.D[10].Description[9];
+	DescManual11 := GVL_PRG.D[10].Description[10];
+	DescManual12 := GVL_PRG.D[10].Description[11];
+	DescManual13 := GVL_PRG.D[10].Description[12];
+	DescManual14 := GVL_PRG.D[10].Description[13];
+	DescManual15 := GVL_PRG.D[10].Description[14];
+	DescManual16 := GVL_PRG.D[10].Description[15];
+	DescManual17 := GVL_PRG.D[10].Description[16];
+	DescManual18 := GVL_PRG.D[10].Description[17];
+	DescManual19 := GVL_PRG.D[10].Description[18];
+	DescManual20 := GVL_PRG.D[10].Description[19];
+ELSE
+	DispManual1 := 0;
+	DispManual2 := 0;
+	DispManual3 := 0;
+	DispManual4 := 0;
+	DispManual5 := 0;
+	DispManual6 := 0;
+	LevelManual := 0;
+	DescManual1 := 0;
+	DescManual2 := 0;
+	DescManual3 := 0;
+	DescManual4 := 0;
+	DescManual5 := 0;
+	DescManual6 := 0;
+	DescManual7 := 0;
+	DescManual8 := 0;
+	DescManual9 := 0;
+	DescManual10 := 0;
+	DescManual11 := 0;
+	DescManual12 := 0;
+	DescManual13 := 0;
+	DescManual14 := 0;
+	DescManual15 := 0;
+	DescManual16 := 0;
+	DescManual17 := 0;
+	DescManual18 := 0;
+	DescManual19 := 0;
+	DescManual20 := 0;
+END_IF
+
+IF GVL_PRG.SetupDisp[1] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[1,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[1,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[1,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[1,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[1,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[1,5];
+	LevelSetup := GVL_PRG.D[1].LevelDefault;
+	DescSet1 := GVL_PRG.D[1].Description[0];
+	DescSet2 := GVL_PRG.D[1].Description[1];
+	DescSet3 := GVL_PRG.D[1].Description[2];
+	DescSet4 := GVL_PRG.D[1].Description[3];
+	DescSet5 := GVL_PRG.D[1].Description[4];
+	DescSet6 := GVL_PRG.D[1].Description[5];
+	DescSet7 := GVL_PRG.D[1].Description[6];
+	DescSet8 := GVL_PRG.D[1].Description[7];
+	DescSet9 := GVL_PRG.D[1].Description[8];
+	DescSet10 := GVL_PRG.D[1].Description[9];
+	DescSet11 := GVL_PRG.D[1].Description[10];
+	DescSet12 := GVL_PRG.D[1].Description[11];
+	DescSet13 := GVL_PRG.D[1].Description[12];
+	DescSet14 := GVL_PRG.D[1].Description[13];
+	DescSet15 := GVL_PRG.D[1].Description[14];
+	DescSet16 := GVL_PRG.D[1].Description[15];
+	DescSet17 := GVL_PRG.D[1].Description[16];
+	DescSet18 := GVL_PRG.D[1].Description[17];
+	DescSet19 := GVL_PRG.D[1].Description[18];
+	DescSet20 := GVL_PRG.D[1].Description[19];
+ELSIF GVL_PRG.SetupDisp[2] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[2,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[2,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[2,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[2,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[2,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[2,5];
+	LevelSetup := GVL_PRG.D[2].LevelDefault;
+	DescSet1 := GVL_PRG.D[2].Description[0];
+	DescSet2 := GVL_PRG.D[2].Description[1];
+	DescSet3 := GVL_PRG.D[2].Description[2];
+	DescSet4 := GVL_PRG.D[2].Description[3];
+	DescSet5 := GVL_PRG.D[2].Description[4];
+	DescSet6 := GVL_PRG.D[2].Description[5];
+	DescSet7 := GVL_PRG.D[2].Description[6];
+	DescSet8 := GVL_PRG.D[2].Description[7];
+	DescSet9 := GVL_PRG.D[2].Description[8];
+	DescSet10 := GVL_PRG.D[2].Description[9];
+	DescSet11 := GVL_PRG.D[2].Description[10];
+	DescSet12 := GVL_PRG.D[2].Description[11];
+	DescSet13 := GVL_PRG.D[2].Description[12];
+	DescSet14 := GVL_PRG.D[2].Description[13];
+	DescSet15 := GVL_PRG.D[2].Description[14];
+	DescSet16 := GVL_PRG.D[2].Description[15];
+	DescSet17 := GVL_PRG.D[2].Description[16];
+	DescSet18 := GVL_PRG.D[2].Description[17];
+	DescSet19 := GVL_PRG.D[2].Description[18];
+	DescSet20 := GVL_PRG.D[2].Description[19];
+ELSIF GVL_PRG.SetupDisp[3] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[3,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[3,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[3,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[3,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[3,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[3,5];
+	LevelSetup := GVL_PRG.D[3].LevelDefault;
+	DescSet1 := GVL_PRG.D[3].Description[0];
+	DescSet2 := GVL_PRG.D[3].Description[1];
+	DescSet3 := GVL_PRG.D[3].Description[2];
+	DescSet4 := GVL_PRG.D[3].Description[3];
+	DescSet5 := GVL_PRG.D[3].Description[4];
+	DescSet6 := GVL_PRG.D[3].Description[5];
+	DescSet7 := GVL_PRG.D[3].Description[6];
+	DescSet8 := GVL_PRG.D[3].Description[7];
+	DescSet9 := GVL_PRG.D[3].Description[8];
+	DescSet10 := GVL_PRG.D[3].Description[9];
+	DescSet11 := GVL_PRG.D[3].Description[10];
+	DescSet12 := GVL_PRG.D[3].Description[11];
+	DescSet13 := GVL_PRG.D[3].Description[12];
+	DescSet14 := GVL_PRG.D[3].Description[13];
+	DescSet15 := GVL_PRG.D[3].Description[14];
+	DescSet16 := GVL_PRG.D[3].Description[15];
+	DescSet17 := GVL_PRG.D[3].Description[16];
+	DescSet18 := GVL_PRG.D[3].Description[17];
+	DescSet19 := GVL_PRG.D[3].Description[18];
+	DescSet20 := GVL_PRG.D[3].Description[19];
+ELSIF GVL_PRG.SetupDisp[4] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[4,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[4,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[4,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[4,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[4,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[4,5];
+	LevelSetup := GVL_PRG.D[4].LevelDefault;
+	DescSet1 := GVL_PRG.D[4].Description[0];
+	DescSet2 := GVL_PRG.D[4].Description[1];
+	DescSet3 := GVL_PRG.D[4].Description[2];
+	DescSet4 := GVL_PRG.D[4].Description[3];
+	DescSet5 := GVL_PRG.D[4].Description[4];
+	DescSet6 := GVL_PRG.D[4].Description[5];
+	DescSet7 := GVL_PRG.D[4].Description[6];
+	DescSet8 := GVL_PRG.D[4].Description[7];
+	DescSet9 := GVL_PRG.D[4].Description[8];
+	DescSet10 := GVL_PRG.D[4].Description[9];
+	DescSet11 := GVL_PRG.D[4].Description[10];
+	DescSet12 := GVL_PRG.D[4].Description[11];
+	DescSet13 := GVL_PRG.D[4].Description[12];
+	DescSet14 := GVL_PRG.D[4].Description[13];
+	DescSet15 := GVL_PRG.D[4].Description[14];
+	DescSet16 := GVL_PRG.D[4].Description[15];
+	DescSet17 := GVL_PRG.D[4].Description[16];
+	DescSet18 := GVL_PRG.D[4].Description[17];
+	DescSet19 := GVL_PRG.D[4].Description[18];
+	DescSet20 := GVL_PRG.D[4].Description[19];
+ELSIF GVL_PRG.SetupDisp[5] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[5,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[5,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[5,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[5,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[5,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[5,5];
+	LevelSetup := GVL_PRG.D[5].LevelDefault;
+	DescSet1 := GVL_PRG.D[5].Description[0];
+	DescSet2 := GVL_PRG.D[5].Description[1];
+	DescSet3 := GVL_PRG.D[5].Description[2];
+	DescSet4 := GVL_PRG.D[5].Description[3];
+	DescSet5 := GVL_PRG.D[5].Description[4];
+	DescSet6 := GVL_PRG.D[5].Description[5];
+	DescSet7 := GVL_PRG.D[5].Description[6];
+	DescSet8 := GVL_PRG.D[5].Description[7];
+	DescSet9 := GVL_PRG.D[5].Description[8];
+	DescSet10 := GVL_PRG.D[5].Description[9];
+	DescSet11 := GVL_PRG.D[5].Description[10];
+	DescSet12 := GVL_PRG.D[5].Description[11];
+	DescSet13 := GVL_PRG.D[5].Description[12];
+	DescSet14 := GVL_PRG.D[5].Description[13];
+	DescSet15 := GVL_PRG.D[5].Description[14];
+	DescSet16 := GVL_PRG.D[5].Description[15];
+	DescSet17 := GVL_PRG.D[5].Description[16];
+	DescSet18 := GVL_PRG.D[5].Description[17];
+	DescSet19 := GVL_PRG.D[5].Description[18];
+	DescSet20 := GVL_PRG.D[5].Description[19];
+ELSIF GVL_PRG.SetupDisp[6] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[6,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[6,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[6,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[6,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[6,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[6,5];
+	LevelSetup := GVL_PRG.D[6].LevelDefault;
+	DescSet1 := GVL_PRG.D[6].Description[0];
+	DescSet2 := GVL_PRG.D[6].Description[1];
+	DescSet3 := GVL_PRG.D[6].Description[2];
+	DescSet4 := GVL_PRG.D[6].Description[3];
+	DescSet5 := GVL_PRG.D[6].Description[4];
+	DescSet6 := GVL_PRG.D[6].Description[5];
+	DescSet7 := GVL_PRG.D[6].Description[6];
+	DescSet8 := GVL_PRG.D[6].Description[7];
+	DescSet9 := GVL_PRG.D[6].Description[8];
+	DescSet10 := GVL_PRG.D[6].Description[9];
+	DescSet11 := GVL_PRG.D[6].Description[10];
+	DescSet12 := GVL_PRG.D[6].Description[11];
+	DescSet13 := GVL_PRG.D[6].Description[12];
+	DescSet14 := GVL_PRG.D[6].Description[13];
+	DescSet15 := GVL_PRG.D[6].Description[14];
+	DescSet16 := GVL_PRG.D[6].Description[15];
+	DescSet17 := GVL_PRG.D[6].Description[16];
+	DescSet18 := GVL_PRG.D[6].Description[17];
+	DescSet19 := GVL_PRG.D[6].Description[18];
+	DescSet20 := GVL_PRG.D[6].Description[19];
+ELSIF GVL_PRG.SetupDisp[7] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[7,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[7,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[7,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[7,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[7,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[7,5];
+	LevelSetup := GVL_PRG.D[7].LevelDefault;
+	DescSet1 := GVL_PRG.D[7].Description[0];
+	DescSet2 := GVL_PRG.D[7].Description[1];
+	DescSet3 := GVL_PRG.D[7].Description[2];
+	DescSet4 := GVL_PRG.D[7].Description[3];
+	DescSet5 := GVL_PRG.D[7].Description[4];
+	DescSet6 := GVL_PRG.D[7].Description[5];
+	DescSet7 := GVL_PRG.D[7].Description[6];
+	DescSet8 := GVL_PRG.D[7].Description[7];
+	DescSet9 := GVL_PRG.D[7].Description[8];
+	DescSet10 := GVL_PRG.D[7].Description[9];
+	DescSet11 := GVL_PRG.D[7].Description[10];
+	DescSet12 := GVL_PRG.D[7].Description[11];
+	DescSet13 := GVL_PRG.D[7].Description[12];
+	DescSet14 := GVL_PRG.D[7].Description[13];
+	DescSet15 := GVL_PRG.D[7].Description[14];
+	DescSet16 := GVL_PRG.D[7].Description[15];
+	DescSet17 := GVL_PRG.D[7].Description[16];
+	DescSet18 := GVL_PRG.D[7].Description[17];
+	DescSet19 := GVL_PRG.D[7].Description[18];
+	DescSet20 := GVL_PRG.D[7].Description[19];
+ELSIF GVL_PRG.SetupDisp[8] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[8,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[8,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[8,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[8,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[8,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[8,5];
+	LevelSetup := GVL_PRG.D[8].LevelDefault;
+	DescSet1 := GVL_PRG.D[8].Description[0];
+	DescSet2 := GVL_PRG.D[8].Description[1];
+	DescSet3 := GVL_PRG.D[8].Description[2];
+	DescSet4 := GVL_PRG.D[8].Description[3];
+	DescSet5 := GVL_PRG.D[8].Description[4];
+	DescSet6 := GVL_PRG.D[8].Description[5];
+	DescSet7 := GVL_PRG.D[8].Description[6];
+	DescSet8 := GVL_PRG.D[8].Description[7];
+	DescSet9 := GVL_PRG.D[8].Description[8];
+	DescSet10 := GVL_PRG.D[8].Description[9];
+	DescSet11 := GVL_PRG.D[8].Description[10];
+	DescSet12 := GVL_PRG.D[8].Description[11];
+	DescSet13 := GVL_PRG.D[8].Description[12];
+	DescSet14 := GVL_PRG.D[8].Description[13];
+	DescSet15 := GVL_PRG.D[8].Description[14];
+	DescSet16 := GVL_PRG.D[8].Description[15];
+	DescSet17 := GVL_PRG.D[8].Description[16];
+	DescSet18 := GVL_PRG.D[8].Description[17];
+	DescSet19 := GVL_PRG.D[8].Description[18];
+	DescSet20 := GVL_PRG.D[8].Description[19];
+ELSIF GVL_PRG.SetupDisp[9] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[9,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[9,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[9,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[9,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[9,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[9,5];
+	LevelSetup := GVL_PRG.D[9].LevelDefault;
+	DescSet1 := GVL_PRG.D[9].Description[0];
+	DescSet2 := GVL_PRG.D[9].Description[1];
+	DescSet3 := GVL_PRG.D[9].Description[2];
+	DescSet4 := GVL_PRG.D[9].Description[3];
+	DescSet5 := GVL_PRG.D[9].Description[4];
+	DescSet6 := GVL_PRG.D[9].Description[5];
+	DescSet7 := GVL_PRG.D[9].Description[6];
+	DescSet8 := GVL_PRG.D[9].Description[7];
+	DescSet9 := GVL_PRG.D[9].Description[8];
+	DescSet10 := GVL_PRG.D[9].Description[9];
+	DescSet11 := GVL_PRG.D[9].Description[10];
+	DescSet12 := GVL_PRG.D[9].Description[11];
+	DescSet13 := GVL_PRG.D[9].Description[12];
+	DescSet14 := GVL_PRG.D[9].Description[13];
+	DescSet15 := GVL_PRG.D[9].Description[14];
+	DescSet16 := GVL_PRG.D[9].Description[15];
+	DescSet17 := GVL_PRG.D[9].Description[16];
+	DescSet18 := GVL_PRG.D[9].Description[17];
+	DescSet19 := GVL_PRG.D[9].Description[18];
+	DescSet20 := GVL_PRG.D[9].Description[19];
+ELSIF GVL_PRG.SetupDisp[10] THEN
+	DispSet1 := GVL_PRG.SKURegistersDisp[10,0];
+	DispSet2 := GVL_PRG.SKURegistersDisp[10,1];
+	DispSet3 := GVL_PRG.SKURegistersDisp[10,2];
+	DispSet4 := GVL_PRG.SKURegistersDisp[10,3];
+	DispSet5 := GVL_PRG.SKURegistersDisp[10,4];
+	DispSet6 := GVL_PRG.SKURegistersDisp[10,5];
+	LevelSetup := GVL_PRG.D[10].LevelDefault;
+	DescSet1 := GVL_PRG.D[10].Description[0];
+	DescSet2 := GVL_PRG.D[10].Description[1];
+	DescSet3 := GVL_PRG.D[10].Description[2];
+	DescSet4 := GVL_PRG.D[10].Description[3];
+	DescSet5 := GVL_PRG.D[10].Description[4];
+	DescSet6 := GVL_PRG.D[10].Description[5];
+	DescSet7 := GVL_PRG.D[10].Description[6];
+	DescSet8 := GVL_PRG.D[10].Description[7];
+	DescSet9 := GVL_PRG.D[10].Description[8];
+	DescSet10 := GVL_PRG.D[10].Description[9];
+	DescSet11 := GVL_PRG.D[10].Description[10];
+	DescSet12 := GVL_PRG.D[10].Description[11];
+	DescSet13 := GVL_PRG.D[10].Description[12];
+	DescSet14 := GVL_PRG.D[10].Description[13];
+	DescSet15 := GVL_PRG.D[10].Description[14];
+	DescSet16 := GVL_PRG.D[10].Description[15];
+	DescSet17 := GVL_PRG.D[10].Description[16];
+	DescSet18 := GVL_PRG.D[10].Description[17];
+	DescSet19 := GVL_PRG.D[10].Description[18];
+	DescSet20 := GVL_PRG.D[10].Description[19];
+ELSE
+	DispSet1 := 0;
+	DispSet2 := 0;
+	DispSet3 := 0;
+	DispSet4 := 0;
+	DispSet5 := 0;
+	DispSet6 := 0;
+	LevelSetup := 0;
+	DescSet1 := 0;
+	DescSet2 := 0;
+	DescSet3 := 0;
+	DescSet4 := 0;
+	DescSet5 := 0;
+	DescSet6 := 0;
+	DescSet7 := 0;
+	DescSet8 := 0;
+	DescSet9 := 0;
+	DescSet10 := 0;
+	DescSet11 := 0;
+	DescSet12 := 0;
+	DescSet13 := 0;
+	DescSet14 := 0;
+	DescSet15 := 0;
+	DescSet16 := 0;
+	DescSet17 := 0;
+	DescSet18 := 0;
+	DescSet19 := 0;
+	DescSet20 := 0;
+END_IF
+
+(* SKU Registers — mapeo para los 10 dispensadores *)
+
+(* Dispensador 1 *)
+D1_sku0 := GVL_PRG.SKURegistersDisp[1,0];
+D1_sku1 := GVL_PRG.SKURegistersDisp[1,1];
+D1_sku2 := GVL_PRG.SKURegistersDisp[1,2];
+D1_sku3 := GVL_PRG.SKURegistersDisp[1,3];
+D1_sku4 := GVL_PRG.SKURegistersDisp[1,4];
+D1_sku5 := GVL_PRG.SKURegistersDisp[1,5];
+
+(* Dispensador 2 *)
+D2_sku0 := GVL_PRG.SKURegistersDisp[2,0];
+D2_sku1 := GVL_PRG.SKURegistersDisp[2,1];
+D2_sku2 := GVL_PRG.SKURegistersDisp[2,2];
+D2_sku3 := GVL_PRG.SKURegistersDisp[2,3];
+D2_sku4 := GVL_PRG.SKURegistersDisp[2,4];
+D2_sku5 := GVL_PRG.SKURegistersDisp[2,5];
+
+(* Dispensador 3 *)
+D3_sku0 := GVL_PRG.SKURegistersDisp[3,0];
+D3_sku1 := GVL_PRG.SKURegistersDisp[3,1];
+D3_sku2 := GVL_PRG.SKURegistersDisp[3,2];
+D3_sku3 := GVL_PRG.SKURegistersDisp[3,3];
+D3_sku4 := GVL_PRG.SKURegistersDisp[3,4];
+D3_sku5 := GVL_PRG.SKURegistersDisp[3,5];
+
+(* Dispensador 4 *)
+D4_sku0 := GVL_PRG.SKURegistersDisp[4,0];
+D4_sku1 := GVL_PRG.SKURegistersDisp[4,1];
+D4_sku2 := GVL_PRG.SKURegistersDisp[4,2];
+D4_sku3 := GVL_PRG.SKURegistersDisp[4,3];
+D4_sku4 := GVL_PRG.SKURegistersDisp[4,4];
+D4_sku5 := GVL_PRG.SKURegistersDisp[4,5];
+
+(* Dispensador 5 *)
+D5_sku0 := GVL_PRG.SKURegistersDisp[5,0];
+D5_sku1 := GVL_PRG.SKURegistersDisp[5,1];
+D5_sku2 := GVL_PRG.SKURegistersDisp[5,2];
+D5_sku3 := GVL_PRG.SKURegistersDisp[5,3];
+D5_sku4 := GVL_PRG.SKURegistersDisp[5,4];
+D5_sku5 := GVL_PRG.SKURegistersDisp[5,5];
+
+(* Dispensador 6 *)
+D6_sku0 := GVL_PRG.SKURegistersDisp[6,0];
+D6_sku1 := GVL_PRG.SKURegistersDisp[6,1];
+D6_sku2 := GVL_PRG.SKURegistersDisp[6,2];
+D6_sku3 := GVL_PRG.SKURegistersDisp[6,3];
+D6_sku4 := GVL_PRG.SKURegistersDisp[6,4];
+D6_sku5 := GVL_PRG.SKURegistersDisp[6,5];
+
+(* Dispensador 7 *)
+D7_sku0 := GVL_PRG.SKURegistersDisp[7,0];
+D7_sku1 := GVL_PRG.SKURegistersDisp[7,1];
+D7_sku2 := GVL_PRG.SKURegistersDisp[7,2];
+D7_sku3 := GVL_PRG.SKURegistersDisp[7,3];
+D7_sku4 := GVL_PRG.SKURegistersDisp[7,4];
+D7_sku5 := GVL_PRG.SKURegistersDisp[7,5];
+
+(* Dispensador 8 *)
+D8_sku0 := GVL_PRG.SKURegistersDisp[8,0];
+D8_sku1 := GVL_PRG.SKURegistersDisp[8,1];
+D8_sku2 := GVL_PRG.SKURegistersDisp[8,2];
+D8_sku3 := GVL_PRG.SKURegistersDisp[8,3];
+D8_sku4 := GVL_PRG.SKURegistersDisp[8,4];
+D8_sku5 := GVL_PRG.SKURegistersDisp[8,5];
+
+(* Dispensador 9 *)
+D9_sku0 := GVL_PRG.SKURegistersDisp[9,0];
+D9_sku1 := GVL_PRG.SKURegistersDisp[9,1];
+D9_sku2 := GVL_PRG.SKURegistersDisp[9,2];
+D9_sku3 := GVL_PRG.SKURegistersDisp[9,3];
+D9_sku4 := GVL_PRG.SKURegistersDisp[9,4];
+D9_sku5 := GVL_PRG.SKURegistersDisp[9,5];
+
+(* Dispensador 10 *)
+D10_sku0 := GVL_PRG.SKURegistersDisp[10,0];
+D10_sku1 := GVL_PRG.SKURegistersDisp[10,1];
+D10_sku2 := GVL_PRG.SKURegistersDisp[10,2];
+D10_sku3 := GVL_PRG.SKURegistersDisp[10,3];
+D10_sku4 := GVL_PRG.SKURegistersDisp[10,4];
+D10_sku5 := GVL_PRG.SKURegistersDisp[10,5];
+
+(* Description Registers — mapeo para los 10 dispensadores *)
+
+(* Dispensador 1 *)
+D1_0  := GVL_PRG.D[1].Description[0];
+D1_1  := GVL_PRG.D[1].Description[1];
+D1_2  := GVL_PRG.D[1].Description[2];
+D1_3  := GVL_PRG.D[1].Description[3];
+D1_4  := GVL_PRG.D[1].Description[4];
+D1_5  := GVL_PRG.D[1].Description[5];
+D1_6  := GVL_PRG.D[1].Description[6];
+D1_7  := GVL_PRG.D[1].Description[7];
+D1_8  := GVL_PRG.D[1].Description[8];
+D1_9  := GVL_PRG.D[1].Description[9];
+D1_10 := GVL_PRG.D[1].Description[10];
+D1_11 := GVL_PRG.D[1].Description[11];
+D1_12 := GVL_PRG.D[1].Description[12];
+D1_13 := GVL_PRG.D[1].Description[13];
+D1_14 := GVL_PRG.D[1].Description[14];
+D1_15 := GVL_PRG.D[1].Description[15];
+D1_16 := GVL_PRG.D[1].Description[16];
+D1_17 := GVL_PRG.D[1].Description[17];
+D1_18 := GVL_PRG.D[1].Description[18];
+D1_19 := GVL_PRG.D[1].Description[19];
+
+(* Dispensador 2 *)
+D2_0  := GVL_PRG.D[2].Description[0];
+D2_1  := GVL_PRG.D[2].Description[1];
+D2_2  := GVL_PRG.D[2].Description[2];
+D2_3  := GVL_PRG.D[2].Description[3];
+D2_4  := GVL_PRG.D[2].Description[4];
+D2_5  := GVL_PRG.D[2].Description[5];
+D2_6  := GVL_PRG.D[2].Description[6];
+D2_7  := GVL_PRG.D[2].Description[7];
+D2_8  := GVL_PRG.D[2].Description[8];
+D2_9  := GVL_PRG.D[2].Description[9];
+D2_10 := GVL_PRG.D[2].Description[10];
+D2_11 := GVL_PRG.D[2].Description[11];
+D2_12 := GVL_PRG.D[2].Description[12];
+D2_13 := GVL_PRG.D[2].Description[13];
+D2_14 := GVL_PRG.D[2].Description[14];
+D2_15 := GVL_PRG.D[2].Description[15];
+D2_16 := GVL_PRG.D[2].Description[16];
+D2_17 := GVL_PRG.D[2].Description[17];
+D2_18 := GVL_PRG.D[2].Description[18];
+D2_19 := GVL_PRG.D[2].Description[19];
+
+(* Dispensador 3 *)
+D3_0  := GVL_PRG.D[3].Description[0];
+D3_1  := GVL_PRG.D[3].Description[1];
+D3_2  := GVL_PRG.D[3].Description[2];
+D3_3  := GVL_PRG.D[3].Description[3];
+D3_4  := GVL_PRG.D[3].Description[4];
+D3_5  := GVL_PRG.D[3].Description[5];
+D3_6  := GVL_PRG.D[3].Description[6];
+D3_7  := GVL_PRG.D[3].Description[7];
+D3_8  := GVL_PRG.D[3].Description[8];
+D3_9  := GVL_PRG.D[3].Description[9];
+D3_10 := GVL_PRG.D[3].Description[10];
+D3_11 := GVL_PRG.D[3].Description[11];
+D3_12 := GVL_PRG.D[3].Description[12];
+D3_13 := GVL_PRG.D[3].Description[13];
+D3_14 := GVL_PRG.D[3].Description[14];
+D3_15 := GVL_PRG.D[3].Description[15];
+D3_16 := GVL_PRG.D[3].Description[16];
+D3_17 := GVL_PRG.D[3].Description[17];
+D3_18 := GVL_PRG.D[3].Description[18];
+D3_19 := GVL_PRG.D[3].Description[19];
+
+(* Dispensador 4 *)
+D4_0  := GVL_PRG.D[4].Description[0];
+D4_1  := GVL_PRG.D[4].Description[1];
+D4_2  := GVL_PRG.D[4].Description[2];
+D4_3  := GVL_PRG.D[4].Description[3];
+D4_4  := GVL_PRG.D[4].Description[4];
+D4_5  := GVL_PRG.D[4].Description[5];
+D4_6  := GVL_PRG.D[4].Description[6];
+D4_7  := GVL_PRG.D[4].Description[7];
+D4_8  := GVL_PRG.D[4].Description[8];
+D4_9  := GVL_PRG.D[4].Description[9];
+D4_10 := GVL_PRG.D[4].Description[10];
+D4_11 := GVL_PRG.D[4].Description[11];
+D4_12 := GVL_PRG.D[4].Description[12];
+D4_13 := GVL_PRG.D[4].Description[13];
+D4_14 := GVL_PRG.D[4].Description[14];
+D4_15 := GVL_PRG.D[4].Description[15];
+D4_16 := GVL_PRG.D[4].Description[16];
+D4_17 := GVL_PRG.D[4].Description[17];
+D4_18 := GVL_PRG.D[4].Description[18];
+D4_19 := GVL_PRG.D[4].Description[19];
+
+(* Dispensador 5 *)
+D5_0  := GVL_PRG.D[5].Description[0];
+D5_1  := GVL_PRG.D[5].Description[1];
+D5_2  := GVL_PRG.D[5].Description[2];
+D5_3  := GVL_PRG.D[5].Description[3];
+D5_4  := GVL_PRG.D[5].Description[4];
+D5_5  := GVL_PRG.D[5].Description[5];
+D5_6  := GVL_PRG.D[5].Description[6];
+D5_7  := GVL_PRG.D[5].Description[7];
+D5_8  := GVL_PRG.D[5].Description[8];
+D5_9  := GVL_PRG.D[5].Description[9];
+D5_10 := GVL_PRG.D[5].Description[10];
+D5_11 := GVL_PRG.D[5].Description[11];
+D5_12 := GVL_PRG.D[5].Description[12];
+D5_13 := GVL_PRG.D[5].Description[13];
+D5_14 := GVL_PRG.D[5].Description[14];
+D5_15 := GVL_PRG.D[5].Description[15];
+D5_16 := GVL_PRG.D[5].Description[16];
+D5_17 := GVL_PRG.D[5].Description[17];
+D5_18 := GVL_PRG.D[5].Description[18];
+D5_19 := GVL_PRG.D[5].Description[19];
+
+(* Dispensador 6 *)
+D6_0  := GVL_PRG.D[6].Description[0];
+D6_1  := GVL_PRG.D[6].Description[1];
+D6_2  := GVL_PRG.D[6].Description[2];
+D6_3  := GVL_PRG.D[6].Description[3];
+D6_4  := GVL_PRG.D[6].Description[4];
+D6_5  := GVL_PRG.D[6].Description[5];
+D6_6  := GVL_PRG.D[6].Description[6];
+D6_7  := GVL_PRG.D[6].Description[7];
+D6_8  := GVL_PRG.D[6].Description[8];
+D6_9  := GVL_PRG.D[6].Description[9];
+D6_10 := GVL_PRG.D[6].Description[10];
+D6_11 := GVL_PRG.D[6].Description[11];
+D6_12 := GVL_PRG.D[6].Description[12];
+D6_13 := GVL_PRG.D[6].Description[13];
+D6_14 := GVL_PRG.D[6].Description[14];
+D6_15 := GVL_PRG.D[6].Description[15];
+D6_16 := GVL_PRG.D[6].Description[16];
+D6_17 := GVL_PRG.D[6].Description[17];
+D6_18 := GVL_PRG.D[6].Description[18];
+D6_19 := GVL_PRG.D[6].Description[19];
+
+(* Dispensador 7 *)
+D7_0  := GVL_PRG.D[7].Description[0];
+D7_1  := GVL_PRG.D[7].Description[1];
+D7_2  := GVL_PRG.D[7].Description[2];
+D7_3  := GVL_PRG.D[7].Description[3];
+D7_4  := GVL_PRG.D[7].Description[4];
+D7_5  := GVL_PRG.D[7].Description[5];
+D7_6  := GVL_PRG.D[7].Description[6];
+D7_7  := GVL_PRG.D[7].Description[7];
+D7_8  := GVL_PRG.D[7].Description[8];
+D7_9  := GVL_PRG.D[7].Description[9];
+D7_10 := GVL_PRG.D[7].Description[10];
+D7_11 := GVL_PRG.D[7].Description[11];
+D7_12 := GVL_PRG.D[7].Description[12];
+D7_13 := GVL_PRG.D[7].Description[13];
+D7_14 := GVL_PRG.D[7].Description[14];
+D7_15 := GVL_PRG.D[7].Description[15];
+D7_16 := GVL_PRG.D[7].Description[16];
+D7_17 := GVL_PRG.D[7].Description[17];
+D7_18 := GVL_PRG.D[7].Description[18];
+D7_19 := GVL_PRG.D[7].Description[19];
+
+(* Dispensador 8 *)
+D8_0  := GVL_PRG.D[8].Description[0];
+D8_1  := GVL_PRG.D[8].Description[1];
+D8_2  := GVL_PRG.D[8].Description[2];
+D8_3  := GVL_PRG.D[8].Description[3];
+D8_4  := GVL_PRG.D[8].Description[4];
+D8_5  := GVL_PRG.D[8].Description[5];
+D8_6  := GVL_PRG.D[8].Description[6];
+D8_7  := GVL_PRG.D[8].Description[7];
+D8_8  := GVL_PRG.D[8].Description[8];
+D8_9  := GVL_PRG.D[8].Description[9];
+D8_10 := GVL_PRG.D[8].Description[10];
+D8_11 := GVL_PRG.D[8].Description[11];
+D8_12 := GVL_PRG.D[8].Description[12];
+D8_13 := GVL_PRG.D[8].Description[13];
+D8_14 := GVL_PRG.D[8].Description[14];
+D8_15 := GVL_PRG.D[8].Description[15];
+D8_16 := GVL_PRG.D[8].Description[16];
+D8_17 := GVL_PRG.D[8].Description[17];
+D8_18 := GVL_PRG.D[8].Description[18];
+D8_19 := GVL_PRG.D[8].Description[19];
+
+(* Dispensador 9 *)
+D9_0  := GVL_PRG.D[9].Description[0];
+D9_1  := GVL_PRG.D[9].Description[1];
+D9_2  := GVL_PRG.D[9].Description[2];
+D9_3  := GVL_PRG.D[9].Description[3];
+D9_4  := GVL_PRG.D[9].Description[4];
+D9_5  := GVL_PRG.D[9].Description[5];
+D9_6  := GVL_PRG.D[9].Description[6];
+D9_7  := GVL_PRG.D[9].Description[7];
+D9_8  := GVL_PRG.D[9].Description[8];
+D9_9  := GVL_PRG.D[9].Description[9];
+D9_10 := GVL_PRG.D[9].Description[10];
+D9_11 := GVL_PRG.D[9].Description[11];
+D9_12 := GVL_PRG.D[9].Description[12];
+D9_13 := GVL_PRG.D[9].Description[13];
+D9_14 := GVL_PRG.D[9].Description[14];
+D9_15 := GVL_PRG.D[9].Description[15];
+D9_16 := GVL_PRG.D[9].Description[16];
+D9_17 := GVL_PRG.D[9].Description[17];
+D9_18 := GVL_PRG.D[9].Description[18];
+D9_19 := GVL_PRG.D[9].Description[19];
+
+(* Dispensador 10 *)
+D10_0  := GVL_PRG.D[10].Description[0];
+D10_1  := GVL_PRG.D[10].Description[1];
+D10_2  := GVL_PRG.D[10].Description[2];
+D10_3  := GVL_PRG.D[10].Description[3];
+D10_4  := GVL_PRG.D[10].Description[4];
+D10_5  := GVL_PRG.D[10].Description[5];
+D10_6  := GVL_PRG.D[10].Description[6];
+D10_7  := GVL_PRG.D[10].Description[7];
+D10_8  := GVL_PRG.D[10].Description[8];
+D10_9  := GVL_PRG.D[10].Description[9];
+D10_10 := GVL_PRG.D[10].Description[10];
+D10_11 := GVL_PRG.D[10].Description[11];
+D10_12 := GVL_PRG.D[10].Description[12];
+D10_13 := GVL_PRG.D[10].Description[13];
+D10_14 := GVL_PRG.D[10].Description[14];
+D10_15 := GVL_PRG.D[10].Description[15];
+D10_16 := GVL_PRG.D[10].Description[16];
+D10_17 := GVL_PRG.D[10].Description[17];
+D10_18 := GVL_PRG.D[10].Description[18];
+D10_19 := GVL_PRG.D[10].Description[19];
+
+
+
+
+
+
+// SKU por dispensador
+//SKUDisp1  := GVL_PRG.D[1].SKUID;
+//SKUDisp2  := GVL_PRG.D[2].SKUID;
+//SKUDisp3  := GVL_PRG.D[3].SKUID;
+//SKUDisp4  := GVL_PRG.D[4].SKUID;
+//SKUDisp5  := GVL_PRG.D[5].SKUID;
+//SKUDisp6  := GVL_PRG.D[6].SKUID;
+//SKUDisp7  := GVL_PRG.D[7].SKUID;
+//SKUDisp8  := GVL_PRG.D[8].SKUID;
+//SKUDisp9  := GVL_PRG.D[9].SKUID;
+//SKUDisp10 := GVL_PRG.D[10].SKUID;
+ 
+// Contadores globales
+AlarmsCounter   := GVL_PRG.AlarmsCounter;
+WarningsCounter := GVL_PRG.WarningsCounter;
+NoOrders        := GVL_PRG.NumBoxesInSystem;
+ItemsToday := GVL_PRG.TotalItemsDispensedToday;
