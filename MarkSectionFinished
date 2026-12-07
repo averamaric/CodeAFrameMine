@@ -1,0 +1,29 @@
+FUNCTION MarkSectionFinished : int
+VAR_INPUT
+	OrderSlot : INT;
+END_VAR
+VAR
+END_VAR
+
+IF OrderSlot > 0 THEN
+    GVL_PRG.Orders[OrderSlot].SectionsFinishedCount := GVL_PRG.Orders[OrderSlot].SectionsFinishedCount + 1;
+ 
+    IF GVL_PRG.Orders[OrderSlot].SectionsFinishedCount >= 5 THEN
+        GVL_PRG.Orders[OrderSlot].Completed := TRUE;
+		GVL_PRG.History[GVL_PRG.HistoryHead].ID                 := GVL_PRG.Orders[OrderSlot].ID;
+		GVL_PRG.History[GVL_PRG.HistoryHead].DiferentProductQty := GVL_PRG.Orders[OrderSlot].DiferentProductQty;
+		GVL_PRG.History[GVL_PRG.HistoryHead].SKUIDs             := GVL_PRG.Orders[OrderSlot].SKUIDs;
+		GVL_PRG.History[GVL_PRG.HistoryHead].CompletedOK        := TRUE;
+		// History[HistoryHead].Timestamp       := ... (si tenés RTC)
+		GVL_PRG.HistoryHead := GVL_PRG.HistoryHead MOD 20 + 1;
+		IF GVL_PRG.HistoryCount < 20 THEN GVL_PRG.HistoryCount := GVL_PRG.HistoryCount + 1; END_IF;
+        GVL_PRG.Orders[OrderSlot].Active     := FALSE;
+ 
+        IF GVL_PRG.NumBoxesInSystem > 0 THEN
+            GVL_PRG.NumBoxesInSystem := GVL_PRG.NumBoxesInSystem - 1;
+        END_IF;
+ 
+        // TODO: volcar GVL_PRG.Orders[OrderSlot] a un historial/HMI antes de
+        // que el slot se reutilice en el próximo OrderManager.
+    END_IF;
+END_IF
