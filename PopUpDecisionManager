@@ -1,0 +1,63 @@
+PROGRAM PopUpDecisionManager
+VAR
+	 j, slot, pos, avail : INT;
+END_VAR
+slot := GVL_PRG.OrderAwaitingDecision;
+ 
+IF slot = 0 THEN
+    GVL_PRG.PopUpDecisionNotEnoughProducts := FALSE;
+    RETURN;
+END_IF;
+ 
+GVL_PRG.PopUpDecisionNotEnoughProducts := TRUE;
+ 
+IF GVL_PRG.NotEnoughConfirm AND NOT GVL_PRG.NotEnoughCancel THEN
+ 
+    IF GVL_PRG.NotEnoughActivate AND NOT GVL_PRG.NotEnoughDeAct THEN
+        // "Dispensar lo disponible": acotar QtyQueue al nivel restante,
+        // solo en la posición de ESTA orden
+        FOR j := 1 TO 10 DO
+            IF GVL_PRG.Orders[slot].InsufficientStock[j] THEN
+                pos := FindQueuePosForOrder(GVL_PRG.D[j], slot);//redundante?
+                IF pos > 0 THEN
+                    avail := GVL_PRG.D[j].Level - SumQueueExp(GVL_PRG.D[j], pos); //para poder encontrar el número restante de elementos en el dispensador después de las órdenes
+                    IF avail < 0 THEN
+                        avail := 0;
+                    END_IF;
+                    IF GVL_PRG.D[j].QtyQueue[pos] > avail THEN
+                        GVL_PRG.D[j].QtyQueue[pos] := avail;
+                    END_IF;
+                END_IF;
+            END_IF;
+        END_FOR;
+ 
+        ResolveDecision(slot);
+ 
+    ELSIF GVL_PRG.NotEnoughDeAct AND NOT GVL_PRG.NotEnoughActivate THEN
+        // "Omitir este producto para esta orden": qty := 0 solo en su posición
+        FOR j := 1 TO 10 DO
+            IF GVL_PRG.Orders[slot].InsufficientStock[j] THEN
+                pos := FindQueuePosForOrder(GVL_PRG.D[j], slot);
+                IF pos > 0 THEN
+                    GVL_PRG.D[j].QtyQueue[pos] := 0;
+                END_IF;
+            END_IF;
+        END_FOR;
+ 
+        ResolveDecision(slot);
+    END_IF;
+ 
+ELSIF GVL_PRG.NotEnoughCancel AND NOT GVL_PRG.NotEnoughConfirm THEN
+    // Cancelar la orden completa: qty := 0 en TODOS los dispensadores,
+    // solo en la posición de ESTA orden (las demás órdenes en cola no se tocan)
+    FOR j := 1 TO 10 DO
+        pos := FindQueuePosForOrder(GVL_PRG.D[j], slot);
+        IF pos > 0 THEN
+            GVL_PRG.D[j].QtyQueue[pos] := 0;
+        END_IF;
+    END_FOR;
+ 
+    GVL_PRG.Alarm6 := TRUE;
+    ResolveDecision(slot);
+ 
+END_IF
