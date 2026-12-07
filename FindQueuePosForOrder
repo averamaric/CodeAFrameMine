@@ -1,0 +1,16 @@
+FUNCTION FindQueuePosForOrder : INT
+VAR_INPUT
+	Disp : Dispenser;
+	OrderSlot : INT;
+END_VAR
+VAR
+	k : INT;
+END_VAR
+FindQueuePosForOrder := 0;
+
+FOR k := 1 TO GVL_PRG.MAX_BOXES DO
+	IF Disp.OrderIndexQueue[k] = OrderSlot THEN
+		FindQueuePosForOrder := k;
+		RETURN;
+	END_IF
+END_FOR
