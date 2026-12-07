@@ -1,0 +1,13 @@
+FUNCTION SumQueue : int
+VAR_INPUT
+	Disp : Dispenser;
+END_VAR
+VAR
+	k : INT;
+END_VAR
+
+SumQueue := 0;
+
+FOR k := 1 TO GVL_PRG.MAX_BOXES DO
+	SumQueue := SumQueue + Disp.QtyQueue[k];
+END_FOR
