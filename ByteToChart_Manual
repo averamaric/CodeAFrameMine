@@ -1,0 +1,93 @@
+FUNCTION ByteToChar_Manual : STRING
+VAR_INPUT
+	byteVal : BYTE;
+END_VAR
+VAR
+END_VAR
+CASE byteVal OF
+    32: ByteToChar_Manual := ' ';
+    33: ByteToChar_Manual := '!';
+    34: ByteToChar_Manual := '"';
+    35: ByteToChar_Manual := '#';
+    48: ByteToChar_Manual := '0';
+    49: ByteToChar_Manual := '1';
+    50: ByteToChar_Manual := '2';
+    51: ByteToChar_Manual := '3';
+    52: ByteToChar_Manual := '4';
+    53: ByteToChar_Manual := '5';
+    54: ByteToChar_Manual := '6';
+    55: ByteToChar_Manual := '7';
+    56: ByteToChar_Manual := '8';
+    57: ByteToChar_Manual := '9';
+    58: ByteToChar_Manual := ':';
+    59: ByteToChar_Manual := ';';
+    60: ByteToChar_Manual := '<';
+    61: ByteToChar_Manual := '=';
+    62: ByteToChar_Manual := '>';
+    63: ByteToChar_Manual := '?';
+    64: ByteToChar_Manual := '@';
+    65: ByteToChar_Manual := 'A';
+    66: ByteToChar_Manual := 'B';
+    67: ByteToChar_Manual := 'C';
+    68: ByteToChar_Manual := 'D';
+    69: ByteToChar_Manual := 'E';
+    70: ByteToChar_Manual := 'F';
+    71: ByteToChar_Manual := 'G';
+    72: ByteToChar_Manual := 'H';
+    73: ByteToChar_Manual := 'I';
+    74: ByteToChar_Manual := 'J';
+    75: ByteToChar_Manual := 'K';
+    76: ByteToChar_Manual := 'L';
+    77: ByteToChar_Manual := 'M';
+    78: ByteToChar_Manual := 'N';
+    79: ByteToChar_Manual := 'O';
+    80: ByteToChar_Manual := 'P';
+    81: ByteToChar_Manual := 'Q';
+    82: ByteToChar_Manual := 'R';
+    83: ByteToChar_Manual := 'S';
+    84: ByteToChar_Manual := 'T';
+    85: ByteToChar_Manual := 'U';
+    86: ByteToChar_Manual := 'V';
+    87: ByteToChar_Manual := 'W';
+    88: ByteToChar_Manual := 'X';
+    89: ByteToChar_Manual := 'Y';
+    90: ByteToChar_Manual := 'Z';
+    91: ByteToChar_Manual := '[';
+    92: ByteToChar_Manual := '\\';
+    93: ByteToChar_Manual := ']';
+    94: ByteToChar_Manual := '^';
+    95: ByteToChar_Manual := '_';
+    96: ByteToChar_Manual := '`';
+    97: ByteToChar_Manual := 'a';
+    98: ByteToChar_Manual := 'b';
+    99: ByteToChar_Manual := 'c';
+    100: ByteToChar_Manual := 'd';
+    101: ByteToChar_Manual := 'e';
+    102: ByteToChar_Manual := 'f';
+    103: ByteToChar_Manual := 'g';
+    104: ByteToChar_Manual := 'h';
+    105: ByteToChar_Manual := 'i';
+    106: ByteToChar_Manual := 'j';
+    107: ByteToChar_Manual := 'k';
+    108: ByteToChar_Manual := 'l';
+    109: ByteToChar_Manual := 'm';
+    110: ByteToChar_Manual := 'n';
+    111: ByteToChar_Manual := 'o';
+    112: ByteToChar_Manual := 'p';
+    113: ByteToChar_Manual := 'q';
+    114: ByteToChar_Manual := 'r';
+    115: ByteToChar_Manual := 's';
+    116: ByteToChar_Manual := 't';
+    117: ByteToChar_Manual := 'u';
+    118: ByteToChar_Manual := 'v';
+    119: ByteToChar_Manual := 'w';
+    120: ByteToChar_Manual := 'x';
+    121: ByteToChar_Manual := 'y';
+    122: ByteToChar_Manual := 'z';
+    123: ByteToChar_Manual := '{';
+    124: ByteToChar_Manual := '|';
+    125: ByteToChar_Manual := '}';
+    126: ByteToChar_Manual := '~';
+    ELSE
+        ByteToChar_Manual := ' ';  // Carácter por defecto para valores no reconocidos
+END_CASE
