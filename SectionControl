@@ -20,8 +20,12 @@ VAR
 	TrigIn : R_TRIG;
 	TrigFromSect1      : R_TRIG;
 	
-	TimerStart    : TON;    // tiempo hasta empezar a dispensar (congelado sin conveyor)
-    TimerEnd      : TON;    // tiempo máximo de dispensación / tiempo de salida
+	// Tiempo de dispensado acumulado: solo avanza con SystemOk, así una pausa (Stop)
+	// no provoca un timeout falso (misma idea que ConvTimeMs del seguimiento de cajas)
+	DispElapsedMs : DINT;
+	tLastCall     : TIME;
+	dtMs          : DINT;
+	EntryMs       : DINT;   // ConvTimeMs de entrada de la caja que está llegando
 	
 	//seguimiento cajas
 	ReadCount  : DINT;    // cajas que esta sección ya ha atendido
@@ -32,13 +36,19 @@ VAR
     slot : INT;
 	tTimeout : TIME;
 	TimerNoBox : TON;
-	latchbox : BOOL;
 	latchEnd : BOOL;
 	ShiftDone     : BOOL;
 	
 	d1n, d2n : INT;
 	t1, t2   : TIME;
 END_VAR
+
+// Tiempo desde la llamada anterior (un salto > 1 s significa que el FB no se llamó: se ignora)
+dtMs := TIME_TO_DINT(TIME() - tLastCall);
+tLastCall := TIME();
+IF dtMs < 0 OR dtMs > 1000 THEN
+    dtMs := 0;
+END_IF;
 
 TrigIn(CLK := SensorIn);
 TrigFromSect1(CLK := TriggerFromSect1);
@@ -80,11 +90,13 @@ CASE State OF
                      >= TIME_TO_DINT(GVL_PRG.DelayStartSect[SectionNumber]));
 
 	IF ArrivalDue THEN
+        EntryMs   := GVL_PRG.BoxEntry[(ReadCount MOD 8) + 1];
         ReadCount := ReadCount + 1;
         slot := D1.OrderIndexQueue[1];
 
         IF SectionNumber = 1 AND slot > 0 THEN
-            GVL_PRG.Orders[slot].BoxEntered := TRUE;
+            GVL_PRG.Orders[slot].BoxEntered  := TRUE;
+            GVL_PRG.Orders[slot].EntryConvMs := EntryMs;
         END_IF;
 		
         IF slot = 0 THEN
@@ -107,51 +119,36 @@ CASE State OF
 				+ T#1S;
 			tTimeout := MAX(t1, t2);
 
+			DispElapsedMs := 0;
 			latchEnd    := TRUE;
             State       := 1;       // la caja ya está delante: dispensar directamente
         END_IF;
     END_IF;
 	
 	
-4: // POSICIONANDO -- SE PUEDE QUITAR
-    TimerStart(
-        IN := latchbox AND SystemOk AND GVL_PRG.conveyor,
-        PT := GVL_PRG.DelayStartSect[SectionNumber]
-    );
-    IF TimerStart.Q THEN
-
-        IF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
-            StopRequest   := FALSE;
-            AllowDispense := FALSE;
-            State         := 2;
-        ELSE
-            latchEnd := TRUE;
-            State    := 1;
-            latchbox := FALSE;
-            TimerStart(IN := FALSE, PT := GVL_PRG.DelayStartSect[SectionNumber]);
-        END_IF;
-    END_IF;
-
 1: // DISPENSANDO
     AllowDispense := TRUE;
 
-    TimerEnd(
-        IN := latchEnd AND SystemOk, //AND Conveyor
-        PT := tTimeout
-    );
+    // Solo cuenta mientras SystemOk. Una pausa por StopRequest (> MaxNum productos) para
+    // el conveyor pero NO el dispensado, y tTimeout ya incluye la cantidad: no da falso positivo.
+    IF latchEnd AND SystemOk THEN
+        DispElapsedMs := DispElapsedMs + dtMs;
+    END_IF;
 
     IF D1.QtyQueue[1] = 0 AND D2.QtyQueue[1] = 0 THEN
         latchEnd      := FALSE;
-        TimerEnd(IN := FALSE, PT := tTimeout);
         StopRequest   := FALSE;
         AllowDispense := FALSE;
         State         := 5;
-    ELSIF TimerEnd.Q THEN
+    ELSIF DispElapsedMs >= TIME_TO_DINT(tTimeout) THEN
         GVL_PRG.Alarm_DispenseTimeout[SectionNumber] := TRUE;
+        slot := D1.OrderIndexQueue[1];
+        IF slot > 0 THEN
+            GVL_PRG.Orders[slot].CompletedWithError := TRUE; // trazabilidad: caja incompleta
+        END_IF;
         AllowDispense := FALSE;
         StopRequest   := FALSE;
         latchEnd      := FALSE;
-        TimerEnd(IN := FALSE, PT := tTimeout);
         State := 5;
     END_IF;
 
@@ -182,7 +179,6 @@ CASE State OF
                 State       := 2;
                 StopRequest := FALSE;
             ELSE
-                latchbox    := TRUE;
                 State       := 1;
 				
 				d1n := 2 * SectionNumber - 1;
@@ -195,6 +191,7 @@ CASE State OF
 					+ T#1S;
 				tTimeout := MAX(t1, t2);
 				
+				DispElapsedMs := 0;
 				latchEnd    := TRUE;
                 StopRequest := (D1.QtyQueue[1] >= MaxNum) OR (D2.QtyQueue[1] >= MaxNum);
             END_IF;

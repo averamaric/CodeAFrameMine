@@ -19,8 +19,6 @@ VAR
 	BoxDetSect4 : BOOL;
 	BoxDetSect5 : BOOL;
 	
-	BoxExitTimer : ARRAY[1..4] OF TON;
-	BoxExitSlot  : ARRAY[1..4] OF BOOL;
 	
     Auxbool1        : BOOL;
     SystemOK        : BOOL;
@@ -30,6 +28,8 @@ VAR
 	
 	ManualCtrl : ManualControl;
 	TrigManualEntry : R_TRIG; // flanco de entrada a Manual -> reset de ManualCtrl
+	TrigAutoEntry   : R_TRIG; // flanco de entrada a Auto -> reset de los FB de motor
+	ExtControlAuto  : BOOL;
 	
 	AllQueueEmpty : BOOL;
 	AnyQueueInPos2 : BOOL;
@@ -252,17 +252,21 @@ IF TrigBox.Q AND GVL_PRG.Auto THEN
 END_IF;
 
 // --- Vaciar seguimiento (después de retirar cajas a mano) ---
+// (BoxTrackReset se consume al final del programa: también vacía la lista de órdenes saliendo)
 IF GVL_PRG.BoxTrackReset THEN
     GVL_PRG.BoxFlushAt    := GVL_PRG.BoxWritten;
-    GVL_PRG.BoxTrackReset := FALSE;
 END_IF;
+
+// Al entrar en Auto, los FB de motor reciben un scan de ExternalControl: si se salió de Auto
+// a mitad de una vuelta, su estado (fase, temporizadores) quedó congelado y aquí se limpia.
+TrigAutoEntry(CLK := GVL_PRG.Auto);
+ExtControlAuto := ExtControl OR TrigAutoEntry.Q;
 
 IF GVL_PRG.Auto THEN
 	GVL_PRG.AnyStopRequest := StopReq[1] OR StopReq[2] OR StopReq[3] OR StopReq[4] OR StopReq[5];
-	
-	IF SystemOK THEN
 
-    // --- Secciones (llamadas explícitas, sin FOR) ---
+    // --- Secciones: se llaman siempre en Auto; SystemOk entra como parámetro y la
+    //     sección pausa su tiempo de dispensado cuando es FALSE (Stop, Reset...) ---
     Sect[1](D1 := GVL_PRG.D[1],  D2 := GVL_PRG.D[2], SensorIn := GVL_PRG.SensorSect1, TriggerFromSect1:=FALSE, SectionNumber := 1, MaxNum := GVL_PRG.MaxNum, SystemOk := SystemOK, AllowDispense => AllowSect[1], StopRequest => StopReq[1], BoxDetected=>BoxDetSect1);
 
     Sect[2](D1 := GVL_PRG.D[3],  D2 := GVL_PRG.D[4],  SensorIn := FALSE, TriggerFromSect1 := BoxDetSect1,
@@ -276,23 +280,20 @@ IF GVL_PRG.Auto THEN
 
     Sect[5](D1 := GVL_PRG.D[9],  D2 := GVL_PRG.D[10], SensorIn := FALSE, TriggerFromSect1 := BoxDetSect4, 
             MaxNum := GVL_PRG.MaxNum, SectionNumber := 5, SystemOk := SystemOK, AllowDispense => AllowSect[5], StopRequest => StopReq[5], BoxDetected => BoxDetSect5);
-	
-	
-	END_IF
     
     // --- Dispensadores (10 llamadas explícitas) ---
-    // AllowDispense ahora exige también SystemOK; ExternalControl cede el control
-    // a Initialisation (rearme) o al futuro FB de Manual.
-    DispMotor[1](Disp  := GVL_PRG.D[1],  AllowDispense := (AllowSect[1] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 1);
-    DispMotor[2](Disp  := GVL_PRG.D[2],  AllowDispense := (AllowSect[1] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 2);
-    DispMotor[3](Disp  := GVL_PRG.D[3],  AllowDispense := (AllowSect[2] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 3);
-    DispMotor[4](Disp  := GVL_PRG.D[4],  AllowDispense := (AllowSect[2] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 4);
-	DispMotor[5](Disp  := GVL_PRG.D[5],  AllowDispense := (AllowSect[3] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 5);
-    DispMotor[6](Disp  := GVL_PRG.D[6],  AllowDispense := (AllowSect[3] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 6);
-    DispMotor[7](Disp  := GVL_PRG.D[7],  AllowDispense := (AllowSect[4] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 7);
-    DispMotor[8](Disp  := GVL_PRG.D[8],  AllowDispense := (AllowSect[4] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 8);
-    DispMotor[9](Disp  := GVL_PRG.D[9],  AllowDispense := (AllowSect[5] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 9);
-    DispMotor[10](Disp := GVL_PRG.D[10], AllowDispense := (AllowSect[5] AND SystemOK), ExternalControl := ExtControl, DispenserNumber := 10);
+    // AllowDispense exige también SystemOK; ExternalControl cede el control
+    // a Initialisation (rearme) / Manual, y resetea el FB en el primer scan de Auto.
+    DispMotor[1](Disp  := GVL_PRG.D[1],  AllowDispense := (AllowSect[1] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 1);
+    DispMotor[2](Disp  := GVL_PRG.D[2],  AllowDispense := (AllowSect[1] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 2);
+    DispMotor[3](Disp  := GVL_PRG.D[3],  AllowDispense := (AllowSect[2] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 3);
+    DispMotor[4](Disp  := GVL_PRG.D[4],  AllowDispense := (AllowSect[2] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 4);
+	DispMotor[5](Disp  := GVL_PRG.D[5],  AllowDispense := (AllowSect[3] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 5);
+    DispMotor[6](Disp  := GVL_PRG.D[6],  AllowDispense := (AllowSect[3] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 6);
+    DispMotor[7](Disp  := GVL_PRG.D[7],  AllowDispense := (AllowSect[4] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 7);
+    DispMotor[8](Disp  := GVL_PRG.D[8],  AllowDispense := (AllowSect[4] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 8);
+    DispMotor[9](Disp  := GVL_PRG.D[9],  AllowDispense := (AllowSect[5] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 9);
+    DispMotor[10](Disp := GVL_PRG.D[10], AllowDispense := (AllowSect[5] AND SystemOK), ExternalControl := ExtControlAuto, DispenserNumber := 10);
 	
     GVL_PRG.conveyor := SystemOK AND NOT GVL_PRG.AnyStopRequest;
 
@@ -312,26 +313,30 @@ IF GVL_PRG.Auto THEN
 
 END_IF
 
-FOR i := 1 TO GVL_PRG.MAX_BOXES DO
-    BoxExitTimer[i](
-        IN := GVL_PRG.Orders[i].Active
-              AND NOT GVL_PRG.Orders[i].Completed
-              AND GVL_PRG.SensorSect1   // caja en el sistema
-              AND GVL_PRG.conveyor,     // solo cuenta con conveyor activo
-        PT := T#25S
-    );
-    IF BoxExitTimer[i].Q THEN
-        // La caja de esta orden salió del sistema
-        BoxExitTimer[i](IN := FALSE, PT := T#25S);
-        // Si la orden ya completó todas las secciones, marcarla como salida
-        // (MarkSectionFinished ya la habrá marcado como Completed)
-        // Aquí simplemente liberamos si por alguna razón quedó activa
-        IF GVL_PRG.Orders[i].Completed THEN
-            GVL_PRG.Orders[i].Active := FALSE;
-            IF GVL_PRG.NumBoxesInSystem > 0 THEN
-                GVL_PRG.NumBoxesInSystem := GVL_PRG.NumBoxesInSystem - 1;
-            END_IF;
+// --- Órdenes saliendo (pantalla de salida) ---
+// Una orden completada se muestra hasta que su caja recorrió BoxExitTimeMs de conveyor
+// desde que entró (tiempo de conveyor: si la línea está parada, no cuenta).
+IF GVL_PRG.BoxTrackReset THEN
+    GVL_PRG.ExitOrderCount := 0; // se retiraron cajas a mano: vaciar también la lista
+END_IF;
+FOR i := 1 TO 4 DO
+    IF GVL_PRG.ExitOrderCount > 0 THEN
+        IF GVL_PRG.ConvTimeMs - GVL_PRG.ExitOrderEntryMs[1] >= GVL_PRG.BoxExitTimeMs THEN
+            FOR j := 1 TO 3 DO
+                GVL_PRG.ExitOrderID[j]      := GVL_PRG.ExitOrderID[j+1];
+                GVL_PRG.ExitOrderEntryMs[j] := GVL_PRG.ExitOrderEntryMs[j+1];
+                GVL_PRG.ExitOrderError[j]   := GVL_PRG.ExitOrderError[j+1];
+            END_FOR;
+            GVL_PRG.ExitOrderCount := GVL_PRG.ExitOrderCount - 1;
         END_IF;
-        GVL_PRG.BoxExitSlot[i] := TRUE; // señal para HMI: orden i salió
     END_IF;
 END_FOR;
+FOR i := 1 TO 4 DO
+    IF i <= GVL_PRG.ExitOrderCount THEN
+        GVL_PRG.CompletedOrderDisplay[i] := GVL_PRG.ExitOrderID[i];
+    ELSE
+        GVL_PRG.CompletedOrderDisplay[i] := '';
+    END_IF;
+END_FOR;
+
+GVL_PRG.BoxTrackReset := FALSE; // consumir el pulso (usado por seguimiento y lista de salida)

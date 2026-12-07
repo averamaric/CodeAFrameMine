@@ -76,6 +76,7 @@ VAR
 	DeactivatedByLevel : BOOL; //auxiliary for replenishment of dispenser
 
 	LastShiftCount : UDINT; // último Disp.ShiftCount visto: detecta cambio de orden en la cola
+	RunSlot        : INT;   // orden (slot) a la que pertenece la tanda en curso
 	
 	
 END_VAR
@@ -184,6 +185,10 @@ ELSE
 			DeactivatedByLevel := TRUE;
 		END_IF;
 		GVL_PRG.Alarm10[DispenserNumber] := FALSE;
+		IF RunSlot >= 1 AND RunSlot <= 4 THEN
+			GVL_PRG.Orders[RunSlot].DispensedQty[DispenserNumber] :=
+				GVL_PRG.Orders[RunSlot].DispensedQty[DispenserNumber] + 1;
+		END_IF;
 	END_IF;
 
 	(* --- Watchdog de atasco: solo con el motor girando --- *)
@@ -231,6 +236,7 @@ ELSE
 		IF StartDelay.Q THEN
 			StartDelay(IN := FALSE, PT := GVL_PRG.DispStartOffset[DispenserNumber]);
 			NRev := LIMIT(1, Disp.QtyQueue[1] - CountDispensed, 4);
+			RunSlot := Disp.OrderIndexQueue[1];
 			HomeEdges   := 0;
 			tStart      := TIME();
 			RevTimer(IN := FALSE);

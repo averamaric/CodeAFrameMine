@@ -11,6 +11,9 @@ VAR
  
     i               : INT; // índice de producto actual (0..iQty-1)
     iQty            : INT; // differentProductQty de la orden entrante
+
+    PrevNumBoxes    : INT;  // para detectar que se liberó un hueco
+    FetchNow        : BOOL; // pedir sin esperar API_RetryInterval
 END_VAR
 
 CASE State OF
@@ -21,12 +24,21 @@ CASE State OF
 0:
     xTriggerHttp := FALSE;
     RetryTimer(IN := TRUE, PT := GVL_PRG.API_RetryInterval);
- 
-    IF RetryTimer.Q
+
+    // Se liberó un hueco (terminó una orden): pedir la siguiente sin esperar al intervalo
+    IF GVL_PRG.NumBoxesInSystem < PrevNumBoxes THEN
+        FetchNow := TRUE;
+    END_IF;
+    PrevNumBoxes := GVL_PRG.NumBoxesInSystem;
+
+    // FetchNow: hueco recién liberado o acabamos de recibir una orden (puede haber más en cola).
+    // RetryTimer: sondeo normal cuando el servidor no tenía órdenes.
+    IF (RetryTimer.Q OR FetchNow)
        AND GVL_PRG.NumBoxesInSystem < GVL_PRG.MAX_BOXES
        AND NOT GVL_PRG.IncomingOrderReady
        AND GVL_PRG.SystemOK THEN
         RetryTimer(IN := FALSE, PT := GVL_PRG.API_RetryInterval);
+        FetchNow     := FALSE;
         xTriggerHttp := TRUE;
         State        := 1;
     END_IF;
@@ -116,6 +128,7 @@ CASE State OF
         GVL_PRG.IncomingOrder.Active := TRUE;
         GVL_PRG.IncomingOrderReady   := TRUE;
         GVL_PRG.Alarm_APIError       := FALSE;
+        FetchNow := TRUE; // puede haber más órdenes esperando: pedir en cuanto OrderManager consuma esta
         i     := 0;
         State := 0;
     END_IF;

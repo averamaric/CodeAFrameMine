@@ -9,14 +9,6 @@ VAR_GLOBAL
 	BufferBytes : ARRAY[0..19] OF BYTE;
 	charActual : STRING(1);
 	
-	//Variables for string conversion Desc
-	idesc : INT := 0;
-	jdesc : INT := 0;
-	arSKU_Registersdesc : ARRAY[0..19] OF WORD;
-	CadenaFinaldesc : STRING (41);
-	BufferBytesdesc : ARRAY[0..39] OF BYTE;
-	charActualdesc : STRING(1);
-	
 	//API
 	API_URL           : STRING := 'http://192.168.1.100:1880/orders/next';
 	API_RetryInterval : TIME   := T#5S;
@@ -146,9 +138,12 @@ VAR_GLOBAL
 	CountOrdersAffected : INT;   // contador de órdenes afectadas por ESTOP
 	AffectedOrders      : ARRAY[1..4] OF ESTOPOrderRecord;
 	
-	//Timers
-	BoxExitTimer    : ARRAY[1..4] OF TON;  // uno por slot de orden, 25s desde entrada
-	BoxExitSlot     : ARRAY[1..4] OF BOOL; // TRUE cuando el timer venció (caja "salió")
+	//Órdenes saliendo (pantalla de salida): orden completada visible hasta que su caja sale
+	BoxExitTimeMs    : DINT := 25000;          // ms de conveyor desde la entrada de la caja hasta su salida (calibrar)
+	ExitOrderID      : ARRAY[1..4] OF STRING;  // más antigua en [1]
+	ExitOrderEntryMs : ARRAY[1..4] OF DINT;    // ConvTimeMs de entrada de la caja
+	ExitOrderError   : ARRAY[1..4] OF BOOL;    // TRUE si la orden terminó con error
+	ExitOrderCount   : INT;
 	
 	//Actuators
 	conveyor : BOOL;
@@ -215,7 +210,8 @@ VAR_GLOBAL
 	Warning9 : BOOL;
 	
 	//Alarm Manager
-	Alarm3_Acked          : BOOL;
+	Alarm3_Acked          : BOOL;   // TRUE durante el tiempo de gracia tras pulsar OK en el popup de Missing Setup
+	MissingSetupGraceTime : TIME := T#3M; // tiempo que tiene el operario para corregir el setup antes de que vuelva el popup
 	PopUpMissingSetUp     : BOOL;
 	Alarm_OrderTimeout    : BOOL;
 	Alarm_QueueDesync     : BOOL;
@@ -259,7 +255,7 @@ VAR_GLOBAL
 	PrevAnyWarning       : BOOL;
 	
 	 // Cola de órdenes completadas para display (máx 4 visibles)
-	CompletedOrderDisplay : ARRAY[1..4] OF STRING;
+	CompletedOrderDisplay : ARRAY[1..4] OF STRING; // IDs de órdenes saliendo (ver ExitOrder*)
 	
 	//SKUIDs for sending to HMI
 	SKURegistersDisp : ARRAY[1..10, 0..5] OF WORD;

@@ -86,10 +86,7 @@ IF GVL_PRG.ESTOP_Retain = TRUE AND GVL_PRG.ESTOP = TRUE THEN
 			END_FOR;
 			
 			IF AllInactive THEN
-				PopupManager := 10;
-				IF PopupManager = 10 THEN
-					PopupManager := 0;
-				END_IF
+				PopupManager := 0;
 			END_IF;
             // Verificar que TODOS los dispensadores activos estén en home
             AllActiveInHome := TRUE;
@@ -118,13 +115,10 @@ IF GVL_PRG.ESTOP_Retain = TRUE AND GVL_PRG.ESTOP = TRUE THEN
                                 GVL_PRG.AffectedOrders[slot].Affected  := TRUE;
  
                                 FOR j := 1 TO 10 DO
-                                    // QtyOriginal[1] = lo que se pidió originalmente
-                                    // QtyQueue[1] = lo que queda por dispensar
-                                    // Diferencia = lo que ya se dispensó
-                                    GVL_PRG.AffectedOrders[slot].TotalExpected[j] :=
-                                        GVL_PRG.D[j].QtyOriginal[1];
-                                    GVL_PRG.AffectedOrders[slot].TotalDispensed[j] :=
-                                        GVL_PRG.D[j].QtyOriginal[1] - GVL_PRG.D[j].QtyQueue[1];
+                                    // Datos de la propia orden (válidos esté donde esté en la cola,
+                                    // y aunque el dispensador estuviera a mitad de tanda)
+                                    GVL_PRG.AffectedOrders[slot].TotalExpected[j]  := GVL_PRG.Orders[i].ExpectedQty[j];
+                                    GVL_PRG.AffectedOrders[slot].TotalDispensed[j] := GVL_PRG.Orders[i].DispensedQty[j];
                                 END_FOR;
                             END_IF;
  

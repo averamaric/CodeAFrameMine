@@ -18,12 +18,11 @@ VAR
     PrevAlarm10       : ARRAY[1..10] OF BOOL;
     TrigAlarm9        : ARRAY[1..10] OF R_TRIG;
     TrigAlarm10       : ARRAY[1..10] OF R_TRIG;	
-	TimerForPopup : TON;
 	TimerScreen : TON;
-	TimerMiss : TON;
-	TimerHome : TON;
+	TimerMiss : TON;          // tiempo de gracia tras OK en el popup de Missing Setup
 	AlarmPopUp : BOOL;
-	AuxFlagMis : BOOL;
+	MissingSetupActive : BOOL;
+	TrigOkMissing : R_TRIG;
 END_VAR
 
 //Alarms in case data for the dispensers is not what it should be 
@@ -43,16 +42,30 @@ GVL_PRG.Alarm3 := (
     (GVL_PRG.D[10].Active = TRUE AND GVL_PRG.D[10].Set <> TRUE)
 ) AND GVL_PRG.Auto; 
    
-TimerForPopUp(IN := (GVL_PRG.Alarm3 OR GVL_PRG.Alarm4 OR GVL_PRG.Alarm5) AND GVL_PRG.Auto, PT := T#3M);
-IF TimerForPopUp.Q THEN
-	GVL_PRG.PopUpMissingSetUp := GVL_PRG.Alarm3 OR GVL_PRG.Alarm4 OR GVL_PRG.Alarm5;
-	TimerForPopUp(IN := FALSE, PT := T#3M);
-END_IF
+(* --- Popup de Missing Setup (Alarm3/4/5) ---
+   1. Aparece la alarma -> popup.
+   2. OK en el popup -> se cierra y empieza el tiempo de gracia (Alarm3_Acked = TRUE).
+   3. Al terminar el tiempo: si la alarma sigue, vuelve el popup; si se corrigió, se limpia todo.
+   Si la alarma desaparece en cualquier momento, popup y tiempo de gracia se cancelan. *)
+MissingSetupActive := (GVL_PRG.Alarm3 OR GVL_PRG.Alarm4 OR GVL_PRG.Alarm5) AND GVL_PRG.Auto;
+TrigOkMissing(CLK := OkayMissing OR GVL_PRG.AckAlarm3Setup); // cualquiera de los dos botones del popup
+GVL_PRG.AckAlarm3Setup := FALSE;
 
-IF GVL_PRG.AckAlarm3Setup THEN
-    GVL_PRG.PopUpMissingSetUp := FALSE; // solo cierra el popup visualmente
-    GVL_PRG.AckAlarm3Setup    := FALSE;
-	PopupManager              := 10;
+IF NOT MissingSetupActive THEN
+    GVL_PRG.PopUpMissingSetUp := FALSE;
+    GVL_PRG.Alarm3_Acked      := FALSE;
+ELSIF TrigOkMissing.Q AND GVL_PRG.PopUpMissingSetUp THEN
+    GVL_PRG.PopUpMissingSetUp := FALSE;
+    GVL_PRG.Alarm3_Acked      := TRUE;
+END_IF;
+
+TimerMiss(IN := GVL_PRG.Alarm3_Acked, PT := GVL_PRG.MissingSetupGraceTime); // se llama en cada scan
+IF TimerMiss.Q THEN
+    GVL_PRG.Alarm3_Acked := FALSE; // fin del tiempo de gracia
+END_IF;
+
+IF MissingSetupActive AND NOT GVL_PRG.Alarm3_Acked THEN
+    GVL_PRG.PopUpMissingSetUp := TRUE;
 END_IF;
  
 FOR j := 1 TO GVL_PRG.TotalDispensersInUse DO
@@ -230,6 +243,9 @@ AnyActionAlarm :=
 AnyWarning :=
     GVL_PRG.Warning1 OR GVL_PRG.Warning2 OR GVL_PRG.Warning3 OR GVL_PRG.Warning4 OR
     GVL_PRG.Alarm_OrderTimeout OR
+    GVL_PRG.Alarm_DispenseTimeout[1] OR GVL_PRG.Alarm_DispenseTimeout[2] OR
+    GVL_PRG.Alarm_DispenseTimeout[3] OR GVL_PRG.Alarm_DispenseTimeout[4] OR
+    GVL_PRG.Alarm_DispenseTimeout[5] OR
     GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
     GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
     GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR
@@ -241,10 +257,6 @@ GVL_PRG.Light_Yellow := NOT AnyActionAlarm AND AnyWarning;
 GVL_PRG.Light_Green  := NOT AnyActionAlarm AND NOT AnyWarning;
  
 // Al final de AlarmManager, después de calcular todas las alarmas:
-
-IF OkayMissing THEN
-	AuxFlagMis := TRUE;
-END_IF
 
 IF GVL_PRG.ESTOP = FALSE THEN
     // ESTOP sistema activo (NC = FALSE cuando presionado)
@@ -263,35 +275,16 @@ ELSIF GVL_PRG.PopUpDecisionNotEnoughProducts THEN
     // Stock insuficiente esperando decisión
     PopupManager := 22;
 
-ELSIF GVL_PRG.PopUpMissingSetUp AND NOT AuxFlagMis THEN
+ELSIF GVL_PRG.PopUpMissingSetUp THEN
     // Configuración faltante o incorrecta
     PopupManager := 26;
 
 ELSE
-	 IF AuxFlagMis THEN
-        PopupManager := 10;
-        TimerMiss(IN := TRUE, PT := T#3M);
-        AuxFlagMis := FALSE;
-    END_IF;
-	IF PopupManager = 10 THEN
-		IF TimerHome.Q THEN
-			PopupManager := 0;
-		END_IF
-		IF TimerMiss.Q THEN
-				PopupManager := 26;
-				TimerMiss (IN := FALSE, PT := T#3M);
-		END_IF
+	IF PopupManager = 26 THEN
+		PopupManager := 10; // popup de Missing Setup cerrado (OK o setup corregido)
 	END_IF
 	IF AlarmPopUp AND GVL_PRG.ESTOP = TRUE AND NOT (GVL_PRG.ConveyorESTOP OR GVL_PRG.ConveyorESTOP2) THEN
 		PopupManager := 10;
 	END_IF
-	//IF PopupManager = 26 THEN
-	//	IF AuxFlagMis THEN
-	//		TimerMiss (IN := TRUE, PT := T#3M);
-	//		PopupManager := 10;
-	//		TimerHome (IN := TRUE, PT := T#1S);
-		//	AuxFlagMis := FALSE;
-	//	END_IF
-//	END_IF
    
 END_IF;

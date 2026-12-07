@@ -76,6 +76,9 @@ AnyActionAlarm :=
 AnyWarning :=
     GVL_PRG.Warning1 OR GVL_PRG.Warning2 OR GVL_PRG.Warning3 OR GVL_PRG.Warning4 OR
     GVL_PRG.Alarm_OrderTimeout OR
+    GVL_PRG.Alarm_DispenseTimeout[1] OR GVL_PRG.Alarm_DispenseTimeout[2] OR
+    GVL_PRG.Alarm_DispenseTimeout[3] OR GVL_PRG.Alarm_DispenseTimeout[4] OR
+    GVL_PRG.Alarm_DispenseTimeout[5] OR
     GVL_PRG.WarningLevelLow[1]  OR GVL_PRG.WarningLevelLow[2]  OR
     GVL_PRG.WarningLevelLow[3]  OR GVL_PRG.WarningLevelLow[4]  OR
     GVL_PRG.WarningLevelLow[5]  OR GVL_PRG.WarningLevelLow[6]  OR
@@ -122,7 +125,7 @@ FOR j := 1 TO 10 DO
     IF (GVL_PRG.D[j].Active AND NOT GVL_PRG.D[j].Set) OR
        (GVL_PRG.D[j].Set AND GVL_PRG.D[j].Active AND
         (GVL_PRG.D[j].Height <= 0 OR GVL_PRG.D[j].Weight <= 0 OR
-         GVL_PRG.D[j].Level <= 20  OR TRIM(GVL_PRG.D[j].SKUID) = '')) THEN
+         GVL_PRG.D[j].LevelDefault <= 20  OR TRIM(GVL_PRG.D[j].SKUID) = '')) THEN
         GVL_PRG.DispMissingSetup[j] := 2;
     ELSE
         GVL_PRG.DispMissingSetup[j] := 0;

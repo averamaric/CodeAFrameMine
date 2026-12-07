@@ -21,6 +21,10 @@ STRUCT
 	prueba : STRING;
 	
 	BoxEntered : BOOL;
+	EntryConvMs : DINT; // ConvTimeMs en que la caja de esta orden entró (para la lista de salida)
+
+	ExpectedQty  : ARRAY[1..10] OF INT; // cantidad asignada a cada dispensador al recibir la orden
+	DispensedQty : ARRAY[1..10] OF INT; // productos realmente detectados por dispensador
 
 END_STRUCT
 END_TYPE

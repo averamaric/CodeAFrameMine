@@ -21,6 +21,24 @@ IF OrderSlot > 0 THEN
 		GVL_PRG.HistoryHead := GVL_PRG.HistoryHead MOD 20 + 1;
 		IF GVL_PRG.HistoryCount < 20 THEN GVL_PRG.HistoryCount := GVL_PRG.HistoryCount + 1; END_IF;
         GVL_PRG.Orders[OrderSlot].Active     := FALSE;
+
+        // Lista de órdenes saliendo (si está llena se descarta la más antigua)
+        IF GVL_PRG.ExitOrderCount >= 4 THEN
+            GVL_PRG.ExitOrderID[1]      := GVL_PRG.ExitOrderID[2];
+            GVL_PRG.ExitOrderEntryMs[1] := GVL_PRG.ExitOrderEntryMs[2];
+            GVL_PRG.ExitOrderError[1]   := GVL_PRG.ExitOrderError[2];
+            GVL_PRG.ExitOrderID[2]      := GVL_PRG.ExitOrderID[3];
+            GVL_PRG.ExitOrderEntryMs[2] := GVL_PRG.ExitOrderEntryMs[3];
+            GVL_PRG.ExitOrderError[2]   := GVL_PRG.ExitOrderError[3];
+            GVL_PRG.ExitOrderID[3]      := GVL_PRG.ExitOrderID[4];
+            GVL_PRG.ExitOrderEntryMs[3] := GVL_PRG.ExitOrderEntryMs[4];
+            GVL_PRG.ExitOrderError[3]   := GVL_PRG.ExitOrderError[4];
+            GVL_PRG.ExitOrderCount := 3;
+        END_IF;
+        GVL_PRG.ExitOrderCount := GVL_PRG.ExitOrderCount + 1;
+        GVL_PRG.ExitOrderID[GVL_PRG.ExitOrderCount]      := GVL_PRG.Orders[OrderSlot].ID;
+        GVL_PRG.ExitOrderEntryMs[GVL_PRG.ExitOrderCount] := GVL_PRG.Orders[OrderSlot].EntryConvMs;
+        GVL_PRG.ExitOrderError[GVL_PRG.ExitOrderCount]   := GVL_PRG.Orders[OrderSlot].CompletedWithError;
  
         IF GVL_PRG.NumBoxesInSystem > 0 THEN
             GVL_PRG.NumBoxesInSystem := GVL_PRG.NumBoxesInSystem - 1;
