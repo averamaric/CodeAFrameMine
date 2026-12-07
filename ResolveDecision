@@ -1,0 +1,39 @@
+FUNCTION ResolveDecision : int
+VAR_INPUT
+	OrderSlot : INT;
+END_VAR
+VAR
+	j, i : INT;
+END_VAR
+
+GVL_PRG.Orders[OrderSlot].PendingDecision := FALSE;
+ 
+FOR j := 1 TO 10 DO
+    IF GVL_PRG.Orders[OrderSlot].InsufficientStock[j] THEN
+        GVL_PRG.Orders[OrderSlot].InsufficientStock[j] := FALSE;
+ 
+        // Recalcular la alarma global: puede haber OTRA orden en el sistema
+        // que también tenga problema de stock con este mismo dispensador.
+        GVL_PRG.Alarm7[j-1] := FALSE;
+        FOR i := 1 TO GVL_PRG.MAX_BOXES DO
+            IF GVL_PRG.Orders[i].Active AND GVL_PRG.Orders[i].InsufficientStock[j] THEN
+                GVL_PRG.Alarm7[j-1] := TRUE;
+            END_IF;
+        END_FOR;
+    END_IF;
+END_FOR;
+
+// Reset de pulsadores (momentáneos, vienen del HMI)
+GVL_PRG.NotEnoughConfirm  := FALSE;
+GVL_PRG.NotEnoughCancel   := FALSE;
+GVL_PRG.NotEnoughActivate := FALSE;
+GVL_PRG.NotEnoughDeAct    := FALSE;
+
+// Buscar la siguiente orden que esté esperando decisión, si hay alguna
+GVL_PRG.OrderAwaitingDecision := 0;
+FOR i := 1 TO GVL_PRG.MAX_BOXES DO
+    IF GVL_PRG.Orders[i].Active AND GVL_PRG.Orders[i].PendingDecision THEN
+        GVL_PRG.OrderAwaitingDecision := i;
+        RETURN;
+    END_IF;
+END_FOR
