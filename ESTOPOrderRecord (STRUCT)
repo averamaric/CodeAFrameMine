@@ -1,0 +1,9 @@
+TYPE ESTOPOrderRecord :
+STRUCT
+	ID               : STRING;
+    Completed        : BOOL;                   // TRUE si la orden terminó antes del ESTOP
+    TotalExpected    : ARRAY[1..10] OF INT;    // total esperado por dispensador
+    TotalDispensed   : ARRAY[1..10] OF INT;    // lo que alcanzó a dispensar antes del ESTOP
+    Affected         : BOOL;                   // TRUE si quedó trabajo pendiente al ESTOP
+END_STRUCT
+END_TYPE
