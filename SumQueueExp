@@ -1,0 +1,15 @@
+FUNCTION SumQueueExp : int
+VAR_INPUT
+	Disp : Dispenser;
+	ExceptPos : INT;
+END_VAR
+VAR
+	k : INT;
+END_VAR
+
+SumQueueExp := 0;
+FOR k:=1 TO 2 DO
+	IF k <> ExceptPos THEN
+		SumQueueExp := SumQueueExp + Disp.QtyQueue[k];
+	END_IF
+END_FOR
